@@ -255,17 +255,26 @@ final class AppState {
             self.identityTracker = ActiveIdentityTracker(
                 profileID: initialProfileID
             )
+            var observedProfileID = initialProfileID
             if let previouslyObserved,
                let initialProfileID,
                previouslyObserved != initialProfileID,
                // La 1.0.3 y anteriores guardaban solo el accountUuid.
                !initialProfileID.hasPrefix(previouslyObserved + "/") {
-                // La identidad cambió mientras SwitchBar estaba cerrado:
-                // esta sí es una elección externa que conviene respetar.
-                self.manualLoginAt = Date()
-                self.recordManualChoice(initialProfileID, leaving: previouslyObserved)
+                if let restored = await self.restoreForeignIdentity(settleFirst: false) {
+                    // Otro programa anotó su cuenta mientras SwitchBar
+                    // estaba cerrado; las terminales siguen con la de antes.
+                    observedProfileID = restored
+                    self.identityTracker = ActiveIdentityTracker(profileID: restored)
+                    await self.reloadLocalState()
+                } else {
+                    // La identidad cambió mientras SwitchBar estaba cerrado:
+                    // esta sí es una elección externa que conviene respetar.
+                    self.manualLoginAt = Date()
+                    self.recordManualChoice(initialProfileID, leaving: previouslyObserved)
+                }
             }
-            self.preferences.lastObservedAccountUuid = initialProfileID
+            self.preferences.lastObservedAccountUuid = observedProfileID
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
                 let modified = await self.offMain {
@@ -294,6 +303,20 @@ final class AppState {
                     continue
                 }
                 self.lastSwitchByApp = nil
+                if change == .manual,
+                   let restored = await self.restoreForeignIdentity(settleFirst: true) {
+                    // No era un /login: otro programa (Claude para
+                    // escritorio) anotó su cuenta sin tocar el Llavero, y
+                    // las terminales siguen con la de siempre. Ni pausa, ni
+                    // elección a mano, ni cuenta dejada.
+                    self.identityTracker = ActiveIdentityTracker(profileID: restored)
+                    self.lastObservedIdentityWrite = await self.offMain {
+                        store.identityModificationDate()
+                    }
+                    self.preferences.lastObservedAccountUuid = restored
+                    await self.reloadLocalState()
+                    continue
+                }
                 self.preferences.lastObservedAccountUuid =
                     identity.id
                 if change == .manual {
@@ -349,10 +372,65 @@ final class AppState {
             leftByUserUntil.mapValues(\.timeIntervalSince1970)
     }
 
+    /// Si `~/.claude.json` nombra una cuenta distinta de la que tiene sus
+    /// credenciales en el Llavero, devuelve el fichero a la del Llavero y su
+    /// identificador; si no, `nil` (ver
+    /// `SwitchEngine.restoreIdentityOfActiveCredentials`).
+    ///
+    /// Con `settleFirst` espera antes un momento: un `/login` escribe el
+    /// Llavero alrededor de la escritura de `~/.claude.json`, y leerlo a
+    /// medias haría pasar un login de verdad por una escritura ajena.
+    private func restoreForeignIdentity(settleFirst: Bool) async -> String? {
+        isCheckingForeignIdentity = true
+        defer { isCheckingForeignIdentity = false }
+        if settleFirst {
+            try? await Task.sleep(for: foreignIdentitySettleDelay)
+        }
+        let engine = self.engine
+        let result = await offMain {
+            Result { try engine.restoreIdentityOfActiveCredentials() }
+        }
+        guard case .success(let restored?) = result else { return nil }
+        Diagnostics.account.notice(
+            "~/.claude.json named another account than the Keychain; restored \(Diagnostics.tag(restored.id), privacy: .public)"
+        )
+        return restored.id
+    }
+
+    private let foreignIdentitySettleDelay: Duration = .seconds(2)
+    /// Mientras se comprueba, `~/.claude.json` puede nombrar una cuenta que
+    /// no es la del Llavero: un cambio automático en ese rato fallaría por
+    /// estado descasado.
+    private var isCheckingForeignIdentity = false
+
     /// El cambio automático está en pausa tras un login manual reciente.
+    ///
+    /// La pausa no retiene una cuenta que ya está en su umbral o en su tope
+    /// personal: en ella no se puede seguir trabajando, o se gastaría el cupo
+    /// de la otra persona. Es lo mismo que pasa al elegirla en el panel.
     var autoSwitchPausedByManualLogin: Bool {
-        guard let manualLoginAt else { return false }
-        return Date().timeIntervalSince(manualLoginAt) < manualLoginGracePeriod
+        guard let manualLoginAt,
+              Date().timeIntervalSince(manualLoginAt) < manualLoginGracePeriod
+        else { return false }
+        return !activeReachedThreshold
+    }
+
+    /// Algún cupo de la activa, reescalado a su tope personal, está en su
+    /// umbral según los datos vigentes.
+    private var activeReachedThreshold: Bool {
+        guard let activeProfileID,
+              let profile = profilesList.first(where: { $0.id == activeProfileID }),
+              let usage = freshUsage(for: activeProfileID)
+        else { return false }
+        let state = AccountUsageState(
+            id: activeProfileID,
+            usage: usage.scaledToPersonalCaps(
+                fiveHourCap: profile.sharedFiveHourCap,
+                weeklyCap: profile.sharedWeeklyCap
+            ),
+            needsLogin: profile.needsLogin
+        )
+        return autoSwitchPolicy.reachedThreshold(state)
     }
 
     /// Ejecuta trabajo que toca Llavero o disco fuera del hilo principal.
@@ -1635,7 +1713,8 @@ final class AppState {
 
     private func runAutoSwitchIfNeeded() async {
         guard autoSwitchEnabled, let active = activeProfileID else { return }
-        guard !isSwitchingAccount, !isEvaluatingAutoSwitch, !addAccountVisible, !addAccountBusy else { return }
+        guard !isSwitchingAccount, !isEvaluatingAutoSwitch, !isCheckingForeignIdentity,
+              !addAccountVisible, !addAccountBusy else { return }
         // Un login manual reciente manda: no se le cambia la cuenta al usuario
         // justo después de que la haya elegido a mano en la terminal.
         guard !autoSwitchPausedByManualLogin else { return }

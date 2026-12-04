@@ -299,3 +299,55 @@ private func activarCuenta(_ e: Entorno, uuid: String, email: String, token: Str
     #expect(try e.store.readActiveCredentials()?.accessToken == "renewed")
     #expect(try e.profiles.credentials(for: "a")?.accessToken == "renewed")
 }
+
+/// Claude para escritorio arranca su Claude Code con el token de su cuenta en
+/// el entorno: anota esa cuenta en `~/.claude.json` y deja el Llavero como
+/// estaba. Las terminales siguen con la cuenta del Llavero, y es esa la que
+/// debe volver a figurar como activa.
+@Test func cuentaAjenaEnClaudeJsonVuelveALaDelLlavero() throws {
+    let e = try makeEntorno()
+    try activarCuenta(e, uuid: "uA", email: "a@a.com", token: "tA")
+    try e.engine.captureActiveAsProfile()
+    let idB = try AccountIdentity(oauthAccountJSON: Data("{\"accountUuid\": \"uB\", \"emailAddress\": \"b@b.com\"}".utf8))
+    let credsB = try OAuthCredentials(claudeAiOauthJSON: Data("{\"accessToken\": \"tB\", \"refreshToken\": \"refB\", \"expiresAt\": 2}".utf8))
+    try e.profiles.saveProfile(identity: idB, credentials: credsB)
+    // Solo cambia ~/.claude.json, con otros ajustes que deben sobrevivir.
+    try Data("""
+    {"otherSetting": true, "oauthAccount": {"accountUuid": "uB", "emailAddress": "b@b.com"}}
+    """.utf8).write(to: e.jsonURL)
+
+    let restored = try e.engine.restoreIdentityOfActiveCredentials()
+
+    #expect(restored?.accountUuid == "uA")
+    #expect(try e.store.readActiveIdentity()?.accountUuid == "uA")
+    #expect(try e.store.readActiveCredentials()?.accessToken == "tA")
+    let json = try JSONSerialization.jsonObject(with: Data(contentsOf: e.jsonURL)) as? [String: Any]
+    #expect(json?["otherSetting"] as? Bool == true)
+    // El estado vuelve a ser coherente: el volcado ya no se niega.
+    try e.engine.syncActiveIntoProfile()
+}
+
+/// Un `/login` de verdad deja en el Llavero un refresh token nuevo, que no es
+/// de ningún perfil guardado: es una elección del usuario y no se deshace.
+@Test func loginRealNoSeDeshace() throws {
+    let e = try makeEntorno()
+    try activarCuenta(e, uuid: "uA", email: "a@a.com", token: "tA")
+    try e.engine.captureActiveAsProfile()
+    let idB = try AccountIdentity(oauthAccountJSON: Data("{\"accountUuid\": \"uB\", \"emailAddress\": \"b@b.com\"}".utf8))
+    let credsB = try OAuthCredentials(claudeAiOauthJSON: Data("{\"accessToken\": \"tB\", \"refreshToken\": \"refB\", \"expiresAt\": 2}".utf8))
+    try e.profiles.saveProfile(identity: idB, credentials: credsB)
+    try activarCuenta(e, uuid: "uB", email: "b@b.com", token: "nuevoB")
+
+    #expect(try e.engine.restoreIdentityOfActiveCredentials() == nil)
+    #expect(try e.store.readActiveIdentity()?.accountUuid == "uB")
+}
+
+@Test func identidadYLlaveroCoherentesNoSeTocan() throws {
+    let e = try makeEntorno()
+    try activarCuenta(e, uuid: "uA", email: "a@a.com", token: "tA")
+    try e.engine.captureActiveAsProfile()
+    let antes = try Data(contentsOf: e.jsonURL)
+
+    #expect(try e.engine.restoreIdentityOfActiveCredentials() == nil)
+    #expect(try Data(contentsOf: e.jsonURL) == antes)
+}

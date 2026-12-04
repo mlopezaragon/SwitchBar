@@ -21,6 +21,12 @@ public enum Diagnostics {
         category: "usage"
     )
 
+    /// Cambios de la cuenta activa que SwitchBar no ha hecho y corrige.
+    public static let account = Logger(
+        subsystem: "com.mlopara.ClaudeSwitch",
+        category: "account"
+    )
+
     /// Identificador corto y no reversible a un correo, apto para el registro.
     /// Con organización añade su principio: la misma cuenta puede estar en
     /// una personal y en la de un equipo.

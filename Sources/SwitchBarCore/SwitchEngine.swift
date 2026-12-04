@@ -82,6 +82,40 @@ public final class SwitchEngine: @unchecked Sendable {
         }
     }
 
+    /// Perfil guardado al que pertenecen las credenciales del Llavero cuando
+    /// `~/.claude.json` nombra otra cuenta, o `nil` si coinciden o no se
+    /// puede saber (un refresh token que no es de ningún perfil).
+    private func credentialsOwnerIfIdentityDiffers() throws -> AccountProfile? {
+        guard let identity = try store.readActiveIdentity(),
+              let creds = try store.readActiveCredentials() else { return nil }
+        let fingerprint = AccountProfile.fingerprint(of: creds.refreshToken)
+        let owners = try profiles.loadProfiles().filter { $0.refreshTokenFingerprint == fingerprint }
+        guard owners.count == 1, let owner = owners.first, owner.id != identity.id else { return nil }
+        return owner
+    }
+
+    /// Devuelve a `~/.claude.json` la cuenta cuyas credenciales están en el
+    /// Llavero cuando otro programa ha anotado allí la suya sin tocarlas.
+    /// Devuelve la identidad restaurada, o `nil` si no había nada que corregir.
+    ///
+    /// Claude para escritorio arranca su propio Claude Code con el token de
+    /// su cuenta en una variable de entorno. Ese proceso escribe su cuenta en
+    /// `~/.claude.json`, que comparte con las terminales, pero no toca el
+    /// Llavero: las terminales siguen gastando la cuenta del Llavero. El 4 de
+    /// diciembre de 2026 eso hizo pasar por activa, dos veces, una Ultra
+    /// compartida por encima de su tope personal, y SwitchBar lo tomó por un
+    /// `/login` del usuario. Un `/login` de verdad escribe las dos cosas, con
+    /// un refresh token nuevo que no es de ningún perfil guardado: ese caso
+    /// no se toca.
+    @discardableResult
+    public func restoreIdentityOfActiveCredentials() throws -> AccountIdentity? {
+        operationLock.lock(); defer { operationLock.unlock() }
+        guard let owner = try credentialsOwnerIfIdentityDiffers() else { return nil }
+        let identity = try owner.identity()
+        try store.writeActiveIdentity(identity)
+        return identity
+    }
+
     /// Vuelca el estado activo (credenciales + identidad) a su perfil, si existe.
     public func syncActiveIntoProfile() throws {
         operationLock.lock(); defer { operationLock.unlock() }

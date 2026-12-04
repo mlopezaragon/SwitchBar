@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.7.1 — 2026-12-04
+
+- SwitchBar no longer treats the Claude desktop app's account as the active
+  one. The desktop app starts its own Claude Code with its account's token in
+  an environment variable; that process writes its account into
+  `~/.claude.json`, which it shares with the terminals, but leaves the
+  Keychain alone, so the terminals keep spending the account whose
+  credentials are in the Keychain. SwitchBar took that write for a `/login`:
+  it showed the desktop account as active (here a shared Ultra already past
+  its personal cap), paused automatic switching for 15 minutes and set the
+  real account aside as left by hand. Now, when `~/.claude.json` names a
+  saved account other than the one owning the Keychain credentials (matched
+  by refresh-token fingerprint), SwitchBar writes the Keychain's account
+  back, without pausing or marking anything. A real `/login` leaves a new
+  refresh token that matches no saved account and is still respected.
+- The 15-minute pause after a manual login no longer holds an account that
+  has reached a threshold or its personal cap, the same as choosing it in
+  the panel.
+
 ## 1.7.0 — 2026-11-16
 
 - New "Usage & cost" window (from the menu bar panel or the detail window):
