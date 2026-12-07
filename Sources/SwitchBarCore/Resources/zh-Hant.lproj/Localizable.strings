@@ -328,3 +328,16 @@
 "usage_stats.footnote.pricing" = "API 等值費用：以 Anthropic API 價格（2026 年 11 月，含快取）完成相同工作的費用。訂閱不以 token 計費。";
 "usage_stats.footnote.attribution" = "Claude Code 自 2.1.310 版起記錄每個工作階段的帳號；更早的用量顯示為「未記錄帳號」。";
 "usage_stats.footnote.history" = "自 %@起記錄。Claude Code 會在 30 天後刪除對話記錄；SwitchBar 保留每天的合計。";
+
+/* Codex */
+"codex.plan.help" = "Codex 目前登入所用的 ChatGPT 方案。";
+"codex.limit_reached" = "已達上限";
+"codex.observed" = "Codex 最近使用：%@";
+"codex.observed.help" = "SwitchBar 從 Codex 每次回覆時在這台 Mac 上記錄的內容讀取限額，不會詢問 OpenAI。如果你在其他裝置或雲端使用了 Codex 額度，下次在這裡使用 Codex 時資料會更新。";
+"codex.credits" = "%@ 點數";
+"codex.credits.unlimited" = "點數無限";
+"codex.credits.help" = "Codex 點數餘額，用於在方案限額用完後繼續使用。";
+"settings.include_codex" = "顯示 Codex";
+"settings.include_codex.explanation" = "在面板中顯示 Codex 限額，並在用量視窗中顯示其用量。SwitchBar 只讀取 Codex 儲存在這台 Mac 上的內容：不會使用你的 Codex 工作階段，也不會切換 Codex 帳號。";
+"usage_stats.window_title.with_codex" = "Claude Code 與 Codex 用量";
+"usage_stats.footnote.codex" = "Codex：依 OpenAI API 價格（2026 年 12 月，Standard 級）計算的費用。用量讀取自 ~/.codex 中的記錄。";

@@ -1,8 +1,8 @@
 import SwiftUI
 import SwitchBarCore
 
-/// Ventana de consumo: tokens y coste equivalente de Claude Code, por día,
-/// por modelo y por cuenta.
+/// Ventana de consumo: tokens y coste equivalente de Claude Code (y de
+/// Codex), por día, por modelo y por cuenta.
 struct TokenUsageView: View {
     @Bindable var model: TokenUsageModel
     let state: AppState
@@ -61,7 +61,7 @@ struct TokenUsageView: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.tr("usage_stats.window_title"))
+                Text(model.hasCodexUsage ? L10n.tr("usage_stats.window_title.with_codex") : L10n.tr("usage_stats.window_title"))
                     .font(.system(size: 24, weight: .semibold))
                 Text(L10n.tr("usage_stats.subtitle"))
                     .font(.callout)
@@ -316,6 +316,9 @@ struct TokenUsageView: View {
                 )
             }
             Label(L10n.tr("usage_stats.footnote.pricing"), systemImage: "info.circle")
+            if model.hasCodexUsage {
+                Label(L10n.tr("usage_stats.footnote.codex"), systemImage: "terminal")
+            }
             Label(L10n.tr("usage_stats.footnote.attribution"), systemImage: "person.crop.circle.badge.questionmark")
             if let first = model.ledger.firstDay {
                 Label(

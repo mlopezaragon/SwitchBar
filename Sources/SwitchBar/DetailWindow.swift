@@ -5,6 +5,7 @@ import SwitchBarCore
 /// Ventana de detalle: anillos de uso por cuenta y ajustes.
 struct DetailView: View {
     @Bindable var state: AppState
+    @Bindable private var codex = CodexModel.shared
 
     var body: some View {
         ScrollView {
@@ -375,6 +376,16 @@ struct DetailView: View {
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 200)
+            }
+
+            if codex.isInstalled {
+                Toggle(L10n.tr("settings.include_codex"), isOn: $codex.includeCodex)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                Text(L10n.tr("settings.include_codex.explanation"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             LaunchAtLoginToggle()

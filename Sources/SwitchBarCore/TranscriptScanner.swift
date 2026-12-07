@@ -37,14 +37,6 @@ public final class TranscriptScanner: @unchecked Sendable {
 
     // MARK: Lectura
 
-    private struct Candidate {
-        var relativePath: String
-        var size: UInt64
-        var inode: UInt64
-        var modified: Double
-        var nested: Bool
-    }
-
     /// Recorre las transcripciones y añade al registro lo nuevo. Devuelve si
     /// había algo que leer (si no, no hace falta volver a guardar el registro).
     ///
@@ -59,47 +51,115 @@ public final class TranscriptScanner: @unchecked Sendable {
         progress: ((Progress) -> Void)? = nil,
         isCancelled: () -> Bool = { false }
     ) -> Bool {
-        let candidates = enumerate()
-        var pending: [Candidate] = []
+        // Proyecto/sesión.jsonl en el primer nivel; el resto son subagentes y
+        // flujos de trabajo dentro de la carpeta de su sesión.
+        let candidates = TranscriptFile.enumerate(in: root) { relative in
+            relative.utf8.reduce(0) { $1 == UInt8(ascii: "/") ? $0 + 1 : $0 } > 1 ? 1 : 0
+        }
+        var processor = LineProcessor(timeZone: timeZone, today: LocalDay.number(of: now, timeZone: timeZone))
+        return TranscriptFile.scan(
+            candidates, root: root, into: &ledger, now: now, timeZone: timeZone,
+            progress: progress, isCancelled: isCancelled
+        ) { _, line, ledger in
+            processor.process(line, ledger: &ledger)
+        }
+    }
+}
+
+// MARK: - Lectura incremental
+
+/// Un fichero de transcripción y lo que hace falta para leerlo por partes.
+/// Común a Claude Code y a Codex: los dos escriben JSONL que solo crece.
+struct TranscriptFile {
+    var relativePath: String
+    var size: UInt64
+    var inode: UInt64
+    var modified: Double
+    /// Orden de lectura: antes los de menor valor y, entre iguales, los más
+    /// antiguos.
+    var pass: Int
+
+    /// Los `.jsonl` de `directory` con su ruta relativa a `base` (o a
+    /// `directory`, sin `base`).
+    static func enumerate(
+        in directory: URL,
+        relativeTo base: URL? = nil,
+        pass: (String) -> Int = { _ in 0 }
+    ) -> [TranscriptFile] {
+        let folder = directory.path.hasSuffix("/") ? directory.path : directory.path + "/"
+        var prefix = ""
+        if let base {
+            let basePath = base.path.hasSuffix("/") ? base.path : base.path + "/"
+            if folder.hasPrefix(basePath) { prefix = String(folder.dropFirst(basePath.count)) }
+        }
+        guard let enumerator = FileManager.default.enumerator(atPath: directory.path) else { return [] }
+        var result: [TranscriptFile] = []
+        while let relative = enumerator.nextObject() as? String {
+            guard relative.hasSuffix(".jsonl") else { continue }
+            var info = stat()
+            guard lstat(folder + relative, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { continue }
+            result.append(TranscriptFile(
+                relativePath: prefix + relative,
+                size: UInt64(info.st_size),
+                inode: UInt64(info.st_ino),
+                modified: Double(info.st_mtimespec.tv_sec),
+                pass: pass(relative)
+            ))
+        }
+        return result
+    }
+
+    /// Lee de cada fichero lo añadido desde la vuelta anterior y cierra la
+    /// lectura en el registro. Devuelve si había algo nuevo que guardar.
+    static func scan(
+        _ candidates: [TranscriptFile],
+        root: URL,
+        into ledger: inout TokenUsageLedger,
+        now: Date,
+        timeZone: TimeZone,
+        progress: ((TranscriptScanner.Progress) -> Void)?,
+        isCancelled: () -> Bool,
+        line: (TranscriptFile, UnsafeRawBufferPointer, inout TokenUsageLedger) -> Void
+    ) -> Bool {
+        func start(of candidate: TranscriptFile) -> UInt64 {
+            guard let known = ledger.files[candidate.relativePath],
+                  known.inode == candidate.inode, known.offset <= candidate.size else { return 0 }
+            return known.offset
+        }
+        var pending: [TranscriptFile] = []
         var total: Int64 = 0
         for candidate in candidates {
-            let known = ledger.files[candidate.relativePath]
-            let start = known.map { $0.inode == candidate.inode && $0.offset <= candidate.size ? $0.offset : 0 } ?? 0
-            if start < candidate.size {
+            let from = start(of: candidate)
+            if from < candidate.size {
                 pending.append(candidate)
-                total += Int64(candidate.size - start)
+                total += Int64(candidate.size - from)
             }
         }
         pending.sort {
-            if $0.nested != $1.nested { return !$0.nested }
+            if $0.pass != $1.pass { return $0.pass < $1.pass }
             return $0.modified < $1.modified
         }
 
         let reader = LineReader()
-        var processor = LineProcessor(timeZone: timeZone, today: LocalDay.number(of: now, timeZone: timeZone))
         var done: Int64 = 0
         var lastReport: Int64 = 0
-        progress?(Progress(bytesRead: 0, bytesTotal: total))
+        progress?(TranscriptScanner.Progress(bytesRead: 0, bytesTotal: total))
         for candidate in pending {
             if isCancelled() { return false }
-            let known = ledger.files[candidate.relativePath]
-            var start: UInt64 = 0
-            if let known, known.inode == candidate.inode, known.offset <= candidate.size {
-                start = known.offset
-            }
+            let from = start(of: candidate)
             let path = root.appendingPathComponent(candidate.relativePath).path
-            let end = reader.read(path: path, from: start) { line in
-                processor.process(line, ledger: &ledger)
+            let end = reader.read(path: path, from: from) { text in
+                line(candidate, text, &ledger)
             }
             ledger.files[candidate.relativePath] = .init(offset: end, inode: candidate.inode)
-            done += Int64(candidate.size > start ? candidate.size - start : 0)
+            done += Int64(candidate.size > from ? candidate.size - from : 0)
             if done - lastReport > 64 << 20 {
                 lastReport = done
-                progress?(Progress(bytesRead: done, bytesTotal: total))
+                progress?(TranscriptScanner.Progress(bytesRead: done, bytesTotal: total))
             }
         }
         if isCancelled() { return false }
-        progress?(Progress(bytesRead: total, bytesTotal: total))
+        progress?(TranscriptScanner.Progress(bytesRead: total, bytesTotal: total))
         let filesBefore = ledger.files.count
         ledger.finishScan(
             at: now,
@@ -107,28 +167,6 @@ public final class TranscriptScanner: @unchecked Sendable {
             timeZone: timeZone
         )
         return !pending.isEmpty || ledger.files.count != filesBefore
-    }
-
-    private func enumerate() -> [Candidate] {
-        let base = root.path.hasSuffix("/") ? root.path : root.path + "/"
-        guard let enumerator = FileManager.default.enumerator(atPath: root.path) else { return [] }
-        var result: [Candidate] = []
-        while let relative = enumerator.nextObject() as? String {
-            guard relative.hasSuffix(".jsonl") else { continue }
-            var info = stat()
-            guard lstat(base + relative, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { continue }
-            // Proyecto/sesión.jsonl en el primer nivel; el resto son
-            // subagentes y flujos de trabajo dentro de la carpeta de su sesión.
-            let depth = relative.utf8.reduce(0) { $1 == UInt8(ascii: "/") ? $0 + 1 : $0 }
-            result.append(Candidate(
-                relativePath: relative,
-                size: UInt64(info.st_size),
-                inode: UInt64(info.st_ino),
-                modified: Double(info.st_mtimespec.tv_sec),
-                nested: depth > 1
-            ))
-        }
-        return result
     }
 }
 

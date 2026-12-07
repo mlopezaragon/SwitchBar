@@ -8,24 +8,32 @@ import Foundation
 ///   leyó cada fichero y la cuenta de cada sesión reciente.
 /// - `token-usage-keys.bin`: claves de los mensajes de los últimos días, en
 ///   binario porque son cientos de miles de números.
+///
+/// El uso de Codex va aparte, en `codex-usage.json` y `codex-usage-keys.bin`:
+/// cada registro sabe hasta dónde leyó sus propios ficheros.
 public final class TokenUsageStore: @unchecked Sendable {
     static let formatVersion = 1
     private let fileURL: URL
     private let keysURL: URL
     private let lock = NSLock()
 
-    public init(directoryURL: URL) {
-        self.fileURL = directoryURL.appendingPathComponent("token-usage.json")
-        self.keysURL = directoryURL.appendingPathComponent("token-usage-keys.bin")
+    public init(directoryURL: URL, name: String = "token-usage") {
+        self.fileURL = directoryURL.appendingPathComponent("\(name).json")
+        self.keysURL = directoryURL.appendingPathComponent("\(name)-keys.bin")
     }
 
-    public convenience init() {
+    public convenience init(name: String = "token-usage") {
         let support = FileManager.default.urls(
             for: .applicationSupportDirectory,
             in: .userDomainMask
         )[0]
         // Nombre histórico del proyecto: ver ProfileStore.vaultService.
-        self.init(directoryURL: support.appendingPathComponent("ClaudeSwitch"))
+        self.init(directoryURL: support.appendingPathComponent("ClaudeSwitch"), name: name)
+    }
+
+    /// Registro del uso de Codex.
+    public static func codex() -> TokenUsageStore {
+        TokenUsageStore(name: "codex-usage")
     }
 
     // MARK: Formato
@@ -39,7 +47,8 @@ public final class TokenUsageStore: @unchecked Sendable {
         var buckets: [Row]
         /// Ruta relativa → `[byte leído, inodo]`.
         var files: [String: [UInt64]]
-        /// Sesión → `[cuenta, último día visto]`.
+        /// Sesión → `[cuenta, último día visto]`; en los hilos de Codex,
+        /// detrás, el modelo en curso y el último acumulado contado.
         var owners: [String: [String]]
     }
 
@@ -107,9 +116,14 @@ public final class TokenUsageStore: @unchecked Sendable {
         for (path, values) in stored.files where values.count == 2 {
             ledger.files[path] = .init(offset: values[0], inode: values[1])
         }
-        for (session, values) in stored.owners where values.count == 2 {
+        for (session, values) in stored.owners where values.count >= 2 {
             if let day = LocalDay.parse(values[1]) {
-                ledger.sessionOwners[session] = .init(account: values[0], lastSeenDay: day)
+                ledger.sessionOwners[session] = .init(
+                    account: values[0],
+                    lastSeenDay: day,
+                    model: values.count > 2 && !values[2].isEmpty ? values[2] : nil,
+                    lastTotal: values.count > 3 ? Int64(values[3]) : nil
+                )
             }
         }
         ledger.lastScanAt = stored.lastScanAt.map(Date.init(timeIntervalSince1970:))
@@ -138,7 +152,12 @@ public final class TokenUsageStore: @unchecked Sendable {
                 .sorted { ($0.key.day, $0.key.account, $0.key.model) < ($1.key.day, $1.key.account, $1.key.model) }
                 .map { Row(key: $0.key, counts: $0.value) },
             files: ledger.files.mapValues { [$0.offset, $0.inode] },
-            owners: ledger.sessionOwners.mapValues { [$0.account, LocalDay.string($0.lastSeenDay)] }
+            owners: ledger.sessionOwners.mapValues { owner in
+                var values = [owner.account, LocalDay.string(owner.lastSeenDay)]
+                if owner.model != nil || owner.lastTotal != nil { values.append(owner.model ?? "") }
+                if let lastTotal = owner.lastTotal { values.append(String(lastTotal)) }
+                return values
+            }
         )
         // Las claves primero: si falla el registro principal, unas claves de
         // más solo hacen descartar copias que de todos modos no se contarían.

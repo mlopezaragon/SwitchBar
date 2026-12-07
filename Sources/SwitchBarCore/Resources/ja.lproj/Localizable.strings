@@ -328,3 +328,16 @@
 "usage_stats.footnote.pricing" = "API 換算コスト: 同じ作業を Anthropic API の料金 (2026年11月、キャッシュ込み) で行った場合の費用です。サブスクリプションではトークン単位の課金はありません。";
 "usage_stats.footnote.attribution" = "Claude Code はバージョン 2.1.310 から各セッションのアカウントを記録しています。それ以前の使用量は「アカウント記録なし」と表示されます。";
 "usage_stats.footnote.history" = "%@から記録。Claude Code はトランスクリプトを30日で削除しますが、SwitchBar は日ごとの合計を保持します。";
+
+/* Codex */
+"codex.plan.help" = "Codex がサインインしている ChatGPT のプランです。";
+"codex.limit_reached" = "上限に到達";
+"codex.observed" = "Codex の最終使用：%@";
+"codex.observed.help" = "SwitchBar は、Codex が応答のたびにこの Mac に記録する内容から上限を読み取ります。OpenAI には問い合わせません。別のデバイスやクラウドで Codex の枠を使った場合は、次にこの Mac で Codex を使ったときに更新されます。";
+"codex.credits" = "%@ クレジット";
+"codex.credits.unlimited" = "クレジット無制限";
+"codex.credits.help" = "プランの上限に達した後も Codex を使い続けるためのクレジット残高です。";
+"settings.include_codex" = "Codex を表示";
+"settings.include_codex.explanation" = "パネルに Codex の上限を、使用量ウインドウにその使用量を表示します。SwitchBar は Codex がこの Mac に保存した内容を読むだけで、Codex のセッションを使ったりアカウントを切り替えたりはしません。";
+"usage_stats.window_title.with_codex" = "Claude Code と Codex の使用量";
+"usage_stats.footnote.codex" = "Codex: OpenAI API の料金 (2026年12月、Standard ティア) で換算したコストです。使用量は ~/.codex のトランスクリプトから読み取ります。";

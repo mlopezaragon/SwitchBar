@@ -328,3 +328,16 @@
 "usage_stats.footnote.pricing" = "Costo equivalente: quanto sarebbe costato lo stesso lavoro ai prezzi dell’API di Anthropic (novembre 2026), cache inclusa. Un abbonamento non si paga a token.";
 "usage_stats.footnote.attribution" = "Claude Code annota l’account di ogni sessione dalla versione 2.1.310; l’utilizzo precedente compare come «Nessun account registrato».";
 "usage_stats.footnote.history" = "Registro dal %@. Claude Code elimina le sue trascrizioni dopo 30 giorni; SwitchBar conserva i totali giornalieri.";
+
+/* Codex */
+"codex.plan.help" = "Piano ChatGPT con cui Codex ha effettuato l’accesso.";
+"codex.limit_reached" = "Limite raggiunto";
+"codex.observed" = "Ultimo uso di Codex %@";
+"codex.observed.help" = "SwitchBar legge i limiti da ciò che Codex registra su questo Mac a ogni risposta; non interroga OpenAI. Se usi quota di Codex su un altro dispositivo o nel cloud, il dato si aggiornerà la prossima volta che userai Codex qui.";
+"codex.credits" = "%@ crediti";
+"codex.credits.unlimited" = "Crediti illimitati";
+"codex.credits.help" = "Saldo dei crediti Codex, per continuare a usarlo quando i limiti del piano sono esauriti.";
+"settings.include_codex" = "Mostra Codex";
+"settings.include_codex.explanation" = "Limiti di Codex nel pannello e il suo consumo nella finestra dei consumi. SwitchBar legge solo ciò che Codex salva su questo Mac: non usa la tua sessione di Codex né cambia account di Codex.";
+"usage_stats.window_title.with_codex" = "Consumo di Claude Code e Codex";
+"usage_stats.footnote.codex" = "Codex: costo ai prezzi dell’API di OpenAI (dicembre 2026, tariffa Standard). Il consumo viene letto dalle trascrizioni in ~/.codex.";

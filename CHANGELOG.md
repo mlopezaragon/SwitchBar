@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.8.0 — 2026-12-07
+
+- Codex in SwitchBar. If Codex (the CLI or the desktop app) is on this Mac,
+  the panel shows a Codex card with its plan limits: the weekly window, the
+  5-hour window when the plan has one, the plan, the credit balance and a
+  "limit reached" badge. They come from the `token_count` events Codex
+  writes to its transcripts after each reply (the end of the most recent
+  file is read once a minute and whenever the panel opens), so they are as
+  fresh as the last use of Codex on this Mac. A window whose reset time has
+  passed shows 0 %. The card names the ChatGPT account (from the public
+  claims of `~/.codex/auth.json`'s `id_token`) only if the limits came from
+  that account. SwitchBar never uses Codex's tokens, never contacts OpenAI
+  and doesn't switch Codex accounts; Codex takes no part in automatic
+  switching.
+- The usage window adds Codex: its tokens per day, model and account and
+  their cost at OpenAI's Standard API prices (developers.openai.com, December
+  2026: GPT-6.2 Astra, GPT-6 Astra, GPT-6.x Sol, GPT-6.1 Terra, GPT-6 Luna
+  and GPT-5.3 Codex, with the over-272K-token long-context rates). Each
+  response is counted from its `last_token_usage`, with cached input priced
+  apart; repeated events (same thread total, which Codex writes again when a
+  thread is resumed, even on a later day) and archived threads are not
+  counted twice. Codex has its own record (`codex-usage.json`); a first read
+  of 2.4 GB of transcripts takes about 4 s. Verified against an independent
+  sum of the same transcripts: identical tokens, responses and cost.
+- New "Show Codex" setting (on by default, shown only when Codex is
+  installed) to hide the card and leave Codex out of the usage window.
+
 ## 1.7.1 — 2026-12-04
 
 - SwitchBar no longer treats the Claude desktop app's account as the active

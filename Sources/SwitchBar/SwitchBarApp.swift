@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Sparkle solo se programan si el controlador existe desde el inicio.
         _ = AppUpdater.controller
         TokenUsageModel.shared.start()
+        CodexModel.shared.start()
         if AppState.shared.profilesList.isEmpty {
             DetailWindowController.shared.show()
         }

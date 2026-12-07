@@ -13,6 +13,14 @@ it reads, what it stores, and what it sends.
   of each model response (model, token counts, time, session) and the
   account id Claude Code records for each session. Conversation content is
   never stored or sent.
+- If Codex is installed (and "Show Codex" is on): Codex's transcripts in
+  `~/.codex/sessions` and `~/.codex/archived_sessions` (or under
+  `CODEX_HOME`) — only the usage events (token counts, plan limits, credit
+  balance, time), the model of each turn and the ChatGPT account id of each
+  thread — and the public claims of the `id_token` in `~/.codex/auth.json`
+  (e-mail, account id, plan), to label the Codex card. Codex's access and
+  refresh tokens are never used, stored or sent, and SwitchBar never
+  contacts OpenAI.
 
 ## What it stores, locally only
 
@@ -29,6 +37,9 @@ it reads, what it stores, and what it sends.
   mode 0600 — daily token totals per account and model, how far each
   transcript has been read, and hashes of recent response ids (to avoid
   counting a response twice). No conversation content.
+- `codex-usage.json` and `codex-usage-keys.bin` in the same folder, file
+  mode 0600 — the same for Codex, plus the current model and last token
+  total of each recent Codex thread.
 - App preferences (thresholds, polling interval) in standard macOS user
   defaults.
 

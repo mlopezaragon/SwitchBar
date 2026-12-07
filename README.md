@@ -61,6 +61,11 @@ when a usage window fills up.
 - Usage & cost: Claude Code tokens (cache included) and what they would
   have cost on the API, per day, per model and per account, read from
   Claude Code's local transcripts and kept beyond its 30-day cleanup.
+- Codex too, if it's on your Mac: its plan limits (weekly window, 5-hour
+  window if your plan has one, credits) in the panel, and its tokens and
+  OpenAI API-equivalent cost in the usage window. Read from what Codex
+  records locally after each reply; SwitchBar doesn't use your Codex session
+  or switch Codex accounts. Can be turned off in Settings.
 - Localized in 10 languages. No telemetry of any kind.
 
 ## Requirements

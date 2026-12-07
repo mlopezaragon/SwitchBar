@@ -1,8 +1,10 @@
 import Foundation
 import SwitchBarCore
 
-/// Consumo de Claude Code en este Mac: registro guardado y lecturas
-/// periódicas de las transcripciones.
+/// Consumo de Claude Code (y de Codex, si está y el usuario no lo ha
+/// desactivado) en este Mac: registros guardados y lecturas periódicas de las
+/// transcripciones. Cada herramienta tiene su propio registro; la interfaz
+/// ve la suma.
 ///
 /// Lee aunque la ventana esté cerrada: Claude Code borra sus transcripciones
 /// a los 30 días y el histórico solo se conserva si SwitchBar las ha leído
@@ -29,9 +31,15 @@ final class TokenUsageModel {
     /// Modelos por coste total de todo el registro. Su posición fija el color:
     /// cambiar de periodo o de cuenta no repinta un modelo.
     private(set) var modelOrder: [String] = []
+    /// El registro que se muestra incluye uso de Codex.
+    private(set) var hasCodexUsage = false
 
     @ObservationIgnored private let store: TokenUsageStore
     @ObservationIgnored private let scanner: TranscriptScanner
+    @ObservationIgnored private let codexStore: TokenUsageStore
+    @ObservationIgnored private let codexScanner: CodexTranscriptScanner
+    /// Registro de Codex con el que sigue cada lectura.
+    @ObservationIgnored private var codexWorking = TokenUsageLedger()
     @ObservationIgnored private var loopTask: Task<Void, Never>?
     /// Registro completo con el que sigue cada lectura (hasta dónde se leyó
     /// cada fichero, claves recientes…), aunque la interfaz no cambie.
@@ -48,19 +56,32 @@ final class TokenUsageModel {
     private static let backgroundInterval: Duration = .seconds(300)
     private static let liveInterval: Duration = .seconds(30)
 
-    init(store: TokenUsageStore = TokenUsageStore(), scanner: TranscriptScanner = TranscriptScanner()) {
+    init(
+        store: TokenUsageStore = TokenUsageStore(),
+        scanner: TranscriptScanner = TranscriptScanner(),
+        codexStore: TokenUsageStore = .codex(),
+        codexScanner: CodexTranscriptScanner = CodexTranscriptScanner()
+    ) {
         self.store = store
         self.scanner = scanner
+        self.codexStore = codexStore
+        self.codexScanner = codexScanner
     }
+
+    private var includesCodex: Bool { CodexModel.shared.includeCodex }
 
     func start() {
         guard loopTask == nil else { return }
         loopTask = Task { [weak self] in
             guard let self else { return }
             let store = self.store
-            let loaded = await Task.detached(priority: .utility) { store.load() }.value
+            let codexStore = self.codexStore
+            let (loaded, codex) = await Task.detached(priority: .utility) {
+                (store.load(), codexStore.load())
+            }.value
             self.working = loaded
-            self.publish(loaded)
+            self.codexWorking = codex
+            self.publish()
             self.isLoaded = true
             // Sin prisa al arrancar: primero las cuentas y el cambio automático.
             if loaded.hasScanned {
@@ -72,6 +93,14 @@ final class TokenUsageModel {
                 try? await Task.sleep(for: interval)
             }
         }
+    }
+
+    /// Se ha activado o desactivado Codex: cambia lo que se muestra y, al
+    /// activarlo, se lee lo que haya escrito mientras tanto.
+    func codexInclusionChanged() {
+        guard isLoaded else { return }
+        publish()
+        if includesCodex { refresh() }
     }
 
     /// Lectura inmediata al abrir la ventana: sin indicadores, es una más.
@@ -125,11 +154,47 @@ final class TokenUsageModel {
                 return (ledger, false, error.localizedDescription)
             }
         }.value
-        if outcome.saved { lastSave = Date() }
-        let error = outcome.failure.map { L10n.tr("usage_stats.error", $0) }
-        if error != lastError { lastError = error }
         working = outcome.0
-        publish(outcome.0)
+        publish()
+        var failure = outcome.failure
+        if includesCodex {
+            failure = await scanCodex(saveDue: saveDue) ?? failure
+        }
+        if outcome.saved { lastSave = Date() }
+        let error = failure.map { L10n.tr("usage_stats.error", $0) }
+        if error != lastError { lastError = error }
+    }
+
+    /// Lo mismo con las transcripciones de Codex, en su propio registro.
+    /// Devuelve el error al guardar, si lo hubo.
+    private func scanCodex(saveDue: Bool) async -> String? {
+        let scanner = codexScanner
+        let store = codexStore
+        let current = codexWorking
+        // El avance solo se enseña si no hay nada más que enseñar.
+        let showsProgress = ledger.buckets.isEmpty
+        let threshold = Self.progressThreshold
+        let outcome = await Task.detached(priority: .utility) { () -> (TokenUsageLedger, failure: String?) in
+            guard scanner.hasTranscripts else { return (current, nil) }
+            var ledger = current
+            let changed = scanner.scan(into: &ledger) { progress in
+                guard showsProgress, progress.bytesTotal > threshold else { return }
+                let fraction = progress.fraction
+                Task { @MainActor in
+                    TokenUsageModel.shared.reportProgress(fraction)
+                }
+            }
+            guard changed || saveDue else { return (ledger, nil) }
+            do {
+                try store.save(ledger)
+                return (ledger, nil)
+            } catch {
+                return (ledger, error.localizedDescription)
+            }
+        }.value
+        codexWorking = outcome.0
+        publish()
+        return outcome.failure
     }
 
     private func reportProgress(_ fraction: Double) {
@@ -139,13 +204,16 @@ final class TokenUsageModel {
         scanProgress = fraction
     }
 
-    private func publish(_ ledger: TokenUsageLedger) {
+    private func publish() {
+        let ledger = includesCodex ? TokenUsageLedger.combining([working, codexWorking]) : working
         lastScanAt = ledger.lastScanAt
         guard ledger.buckets != self.ledger.buckets || ledger.hasScanned != self.ledger.hasScanned else { return }
         self.ledger = ledger
         let all = TokenUsageReport(ledger: ledger, days: nil, account: nil)
         let order = all.byModel.map(\.id)
         if order != modelOrder { modelOrder = order }
+        let codex = all.byAccount.contains { CodexUsage.isAccountKey($0.id) }
+        if codex != hasCodexUsage { hasCodexUsage = codex }
     }
 
     // MARK: Consultas

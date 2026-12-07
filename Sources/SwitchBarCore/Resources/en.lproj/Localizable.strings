@@ -328,3 +328,16 @@
 "usage_stats.footnote.pricing" = "API-equivalent cost: what the same work would have cost at Anthropic API prices (November 2026), cache included. Subscriptions don't charge per token.";
 "usage_stats.footnote.attribution" = "Claude Code records each session's account since version 2.1.310; earlier usage appears as “No account recorded”.";
 "usage_stats.footnote.history" = "Recorded since %@. Claude Code deletes its transcripts after 30 days; SwitchBar keeps the daily totals.";
+
+/* Codex */
+"codex.plan.help" = "ChatGPT plan Codex is signed in with.";
+"codex.limit_reached" = "Limit reached";
+"codex.observed" = "Last Codex use %@";
+"codex.observed.help" = "SwitchBar reads the limits from what Codex records on this Mac each time it replies; it doesn't ask OpenAI. If you use Codex quota on another device or in the cloud, this catches up the next time you use Codex here.";
+"codex.credits" = "%@ credits";
+"codex.credits.unlimited" = "Unlimited credits";
+"codex.credits.help" = "Codex credit balance, to keep using it once the plan limits run out.";
+"settings.include_codex" = "Show Codex";
+"settings.include_codex.explanation" = "Codex limits in the panel and its usage in the usage window. SwitchBar only reads what Codex stores on this Mac: it doesn't use your Codex session or switch Codex accounts.";
+"usage_stats.window_title.with_codex" = "Claude Code and Codex usage";
+"usage_stats.footnote.codex" = "Codex: cost at OpenAI API prices (December 2026, Standard tier). Its usage is read from the transcripts in ~/.codex.";

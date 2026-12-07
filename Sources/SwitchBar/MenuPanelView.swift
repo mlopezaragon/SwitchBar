@@ -4,6 +4,7 @@ import SwitchBarCore
 /// Panel desplegable de la barra de menús.
 struct MenuPanelView: View {
     @Bindable var state: AppState
+    private let codex = CodexModel.shared
     /// Altura real de las tarjetas, para que el panel se ajuste a ellas
     /// mientras quepan y se desplace cuando no.
     @State private var cardsHeight: CGFloat = 0
@@ -32,6 +33,14 @@ struct MenuPanelView: View {
 
             if !state.profilesList.isEmpty {
                 accountCards
+            }
+
+            if let limits = codex.visibleLimits {
+                CodexCardView(
+                    limits: limits,
+                    email: codex.limitsEmail,
+                    planType: limits.planType ?? codex.account?.planType
+                )
             }
 
             if let forecast = state.coverageForecast {
@@ -96,6 +105,7 @@ struct MenuPanelView: View {
         .background(PanelWindowFitter(height: panelHeight))
         .onAppear {
             state.refreshIfStale()
+            codex.refresh()
         }
     }
 
@@ -138,10 +148,11 @@ struct MenuPanelView: View {
     }
 
     /// Espacio para las tarjetas: la pantalla menos lo que ocupan la
-    /// cabecera, los avisos y el pie del panel.
+    /// cabecera, los avisos, la tarjeta de Codex y el pie del panel.
     private var maxCardsHeight: CGFloat {
         let visible = NSScreen.main?.visibleFrame.height ?? 800
-        return max(240, visible - 320)
+        let codexCard: CGFloat = codex.visibleLimits == nil ? 0 : 110
+        return max(240, visible - 320 - codexCard)
     }
 
     private var header: some View {

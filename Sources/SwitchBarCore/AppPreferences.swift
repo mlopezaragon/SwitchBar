@@ -19,6 +19,7 @@ public final class AppPreferences: @unchecked Sendable {
         static let useFableForAutoSwitch = "useFableForAutoSwitch"
         static let anticipateExpiringQuota = "anticipateExpiringQuota"
         static let switchByPace = "switchByPace"
+        static let includeCodex = "includeCodex"
         static let manuallyChosenProfileID = "manuallyChosenProfileID"
         static let manuallyChosenAt = "manuallyChosenAt"
         static let leftByUserUntil = "leftByUserUntilByProfile"
@@ -106,6 +107,14 @@ public final class AppPreferences: @unchecked Sendable {
     public var switchByPace: Bool {
         get { defaults.object(forKey: Key.switchByPace) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Key.switchByPace) }
+    }
+
+    /// Mostrar los límites de Codex en el panel y sumar su consumo en la
+    /// ventana de consumo. Activado por omisión: sin Codex en el Mac no se ve
+    /// nada.
+    public var includeCodex: Bool {
+        get { defaults.object(forKey: Key.includeCodex) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.includeCodex) }
     }
 
     /// Perfil que el usuario eligió a mano (clic, deshacer o `/login`). El

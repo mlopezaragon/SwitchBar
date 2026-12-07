@@ -57,6 +57,12 @@ política automática.
   costado en el API, por día, por modelo y por cuenta, leídos de las
   transcripciones locales de Claude Code y conservados más allá de los 30
   días tras los que las borra.
+- También Codex, si lo tienes en el Mac: los límites de su plan (ventana
+  semanal, la de 5 h si tu plan la tiene, créditos) en el panel, y sus
+  tokens y su coste equivalente en el API de OpenAI en la ventana de
+  consumo. Se lee de lo que Codex anota en local tras cada respuesta;
+  SwitchBar no usa tu sesión de Codex ni cambia de cuenta en él. Se puede
+  desactivar en Ajustes.
 - Localizada en 10 idiomas. Sin telemetría de ningún tipo.
 
 ## Requisitos

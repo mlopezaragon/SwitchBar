@@ -11,6 +11,9 @@ public struct UsageVariant: OptionSet, Sendable, Hashable {
     public static let promptOver100K = UsageVariant(rawValue: 1 << 1)
     /// Prompt de más de 200 000 tokens.
     public static let promptOver200K = UsageVariant(rawValue: 1 << 2)
+    /// Prompt de más de 272 000 tokens: el contexto largo de los modelos de
+    /// OpenAI que usa Codex.
+    public static let promptOver272K = UsageVariant(rawValue: 1 << 3)
 
     init(promptTokens: Int64, fast: Bool) {
         var variant: UsageVariant = []
@@ -119,7 +122,8 @@ public enum LocalDay {
 /// Agrupa el uso por día, cuenta, modelo y tarifa.
 public struct UsageBucketKey: Hashable, Sendable {
     public var day: Int32
-    /// `ProfileID` de la cuenta, o cadena vacía si la sesión no dice cuál.
+    /// `ProfileID` de la cuenta, cadena vacía si la sesión no dice cuál o
+    /// `codex:…` para el uso de Codex (ver `CodexUsage.accountKey`).
     public var account: String
     public var model: String
     public var variant: UsageVariant
@@ -132,7 +136,7 @@ public struct UsageBucketKey: Hashable, Sendable {
     }
 }
 
-/// Registro acumulado del uso de Claude Code en este Mac.
+/// Registro acumulado del uso de Claude Code (o de Codex) en este Mac.
 ///
 /// Claude Code borra sus transcripciones a los 30 días; este registro
 /// conserva los totales por día para que el histórico no se pierda con ellas.
@@ -148,6 +152,12 @@ public struct TokenUsageLedger: Sendable, Equatable {
     struct SessionOwner: Sendable, Equatable {
         var account: String
         var lastSeenDay: Int32
+        /// Modelo en curso del hilo. Solo Codex: anota el modelo al empezar
+        /// cada turno y no en cada respuesta, como hace Claude Code.
+        var model: String?
+        /// Último acumulado de tokens contado en el hilo (solo Codex). Al
+        /// retomar un hilo, Codex repite el último evento, a veces otro día.
+        var lastTotal: Int64?
     }
 
     /// Días de claves que se conservan para reconocer copias de un mensaje.
@@ -171,6 +181,22 @@ public struct TokenUsageLedger: Sendable, Equatable {
 
     public var hasScanned: Bool { lastScanAt != nil }
 
+    /// Los totales de varios registros juntos, para mostrarlos. Solo lleva
+    /// los totales: no sirve para seguir leyendo.
+    public static func combining(_ ledgers: [TokenUsageLedger]) -> TokenUsageLedger {
+        guard ledgers.count > 1 else { return ledgers.first ?? TokenUsageLedger() }
+        var combined = TokenUsageLedger()
+        for ledger in ledgers {
+            combined.buckets.merge(ledger.buckets) { a, b in
+                var sum = a
+                sum.add(b)
+                return sum
+            }
+        }
+        combined.lastScanAt = ledgers.compactMap(\.lastScanAt).max()
+        return combined
+    }
+
     /// Primer día con uso registrado.
     public var firstDay: Int32? { buckets.keys.map(\.day).min() }
 
@@ -181,6 +207,13 @@ public struct TokenUsageLedger: Sendable, Equatable {
     /// Devuelve `false` si el mensaje ya estaba contado.
     mutating func markSeen(_ key: UInt64, day: Int32) -> Bool {
         seenKeys[day, default: []].insert(key).inserted
+    }
+
+    /// Como `markSeen`, pero una clave vista cualquier otro día de los que se
+    /// conservan también cuenta como vista.
+    mutating func markSeenOnAnyDay(_ key: UInt64, day: Int32) -> Bool {
+        for (other, keys) in seenKeys where other != day && keys.contains(key) { return false }
+        return markSeen(key, day: day)
     }
 
     /// Cierra una lectura: olvida claves, sesiones y ficheros que ya no hacen

@@ -1,7 +1,7 @@
 import Foundation
 
-/// Precio de catálogo de un modelo en el API de Anthropic, en dólares por
-/// millón de tokens.
+/// Precio de catálogo de un modelo en el API de Anthropic (o de OpenAI, para
+/// Codex), en dólares por millón de tokens.
 public struct ModelPrice: Sendable, Equatable {
     public var input: Double
     public var output: Double
@@ -10,7 +10,8 @@ public struct ModelPrice: Sendable, Equatable {
     public var cacheWrite1h: Double
 
     /// Las escrituras de caché cuestan 1,25× la entrada (5 min) y 2× (1 h)
-    /// en todos los modelos; la lectura cambia según el modelo.
+    /// en todos los modelos; la lectura cambia según el modelo. OpenAI cobra
+    /// lo mismo por las suyas (30 min y 12 h).
     init(input: Double, output: Double, cacheRead: Double) {
         self.input = input
         self.output = output
@@ -30,12 +31,15 @@ public struct ModelPrice: Sendable, Equatable {
     }
 }
 
-/// Lo que cuesta en el API lo que Claude Code gastó con una suscripción.
+/// Lo que cuesta en el API lo que Claude Code o Codex gastaron con una
+/// suscripción.
 ///
 /// Las suscripciones no cobran por token: esta cifra dice cuánto habría
 /// costado el mismo trabajo pagando el API, que es la única forma de
 /// comparar el uso entre modelos y entre cuentas con una misma unidad.
-/// Precios de platform.claude.com a 2026-11-03.
+/// Precios de platform.claude.com a 2026-11-03 y, para los modelos de
+/// OpenAI, de developers.openai.com/api/docs/pricing a 2026-12-07 (tarifa
+/// Standard).
 public enum ModelPricing {
     /// Una búsqueda web del servidor: 10 $ cada mil.
     public static let webSearchPrice = 0.01
@@ -62,6 +66,14 @@ public enum ModelPricing {
         add(["claude-haiku-4-5"], 1, 5)
         add(["claude-3-5-haiku"], 0.80, 4)
         add(["claude-3-haiku"], 0.25, 1.25)
+        // OpenAI (Codex). La entrada en caché es la «cached input».
+        add(["gpt-6.2-astra"], 8, 40, read: 0.40)
+        add(["gpt-6-astra"], 10, 50, read: 1.00)
+        add(["gpt-6.2-sol", "gpt-6.1-sol"], 2, 10, read: 0.10)
+        add(["gpt-6-sol"], 2, 10, read: 0.20)
+        add(["gpt-6.1-terra"], 1, 5, read: 0.05)
+        add(["gpt-6-luna"], 0.10, 0.50, read: 0.01)
+        add(["gpt-5.3-codex"], 1.75, 14, read: 0.175)
         return table
     }()
 
@@ -79,6 +91,10 @@ public enum ModelPricing {
         if let date = id.range(of: #"-\d{8}$"#, options: .regularExpression) {
             id.removeSubrange(date)
         }
+        // Instantáneas de OpenAI: «gpt-6-astra-2026-09-03».
+        if let date = id.range(of: #"-\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) {
+            id.removeSubrange(date)
+        }
         return id
     }
 
@@ -94,6 +110,11 @@ public enum ModelPricing {
         // Sonnet 4 y 4.5 con contexto de 1M: por encima de 200 000 tokens.
         if (id == "claude-sonnet-4" || id == "claude-sonnet-4-5"),
            variant.contains(.promptOver200K) {
+            price = price.scaled(input: 2, output: 1.5)
+        }
+        // GPT-6 con más de 272 000 tokens de prompt: entrada y caché al
+        // doble, salida a 1,5×.
+        if id.hasPrefix("gpt-6"), variant.contains(.promptOver272K) {
             price = price.scaled(input: 2, output: 1.5)
         }
         // El modo rápido cuesta el doble en todos los modelos que lo ofrecen.
@@ -115,10 +136,15 @@ public enum ModelPricing {
         return perMillion / 1_000_000 + searches
     }
 
-    /// Nombre corto para la interfaz: «Opus 5.5», «Haiku 4.5», «Sonnet 3.7».
+    /// Nombre corto para la interfaz: «Opus 5.5», «Haiku 4.5», «Sonnet 3.7»,
+    /// «GPT-6.2 Astra».
     public static func displayName(_ model: String) -> String {
         let id = canonicalID(model)
         let parts = id.split(separator: "-").map(String.init)
+        if parts.first == "gpt", parts.count >= 2 {
+            let rest = parts.dropFirst(2).map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            return (["GPT-" + parts[1]] + rest).joined(separator: " ")
+        }
         guard parts.first == "claude", parts.count >= 2 else { return model }
         let rest = Array(parts.dropFirst())
         let families = ["opus", "sonnet", "haiku", "fable", "mythos"]

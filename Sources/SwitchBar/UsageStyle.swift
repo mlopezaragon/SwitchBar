@@ -137,7 +137,15 @@ struct UsageAccountLabel {
     var plan: AccountPlan?
     var organizationName: String?
 
+    @MainActor
     init(key: String, profiles: [AccountProfile]) {
+        // Codex: una cuenta de ChatGPT, no de Claude. Su correo solo se conoce
+        // si es la que tiene ahora la sesión de Codex.
+        if CodexUsage.isAccountKey(key) {
+            title = "Codex"
+            detail = CodexModel.shared.email(forUsageKey: key)
+            return
+        }
         if key.isEmpty {
             isUnattributed = true
             title = L10n.tr("usage_stats.unattributed")
