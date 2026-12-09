@@ -115,7 +115,10 @@ an OAuth authorization on its own.
 - Claude Code keeps its official session in its own Keychain entry and
   `~/.claude.json`. SwitchBar only replaces the `claudeAiOauth` and
   `oauthAccount` blocks when switching; MCP credentials and every other key
-  are preserved.
+  are preserved. It also adds the moves between your saved accounts to
+  Claude Code's `approvedAccountMoves`, so open sessions continue on the new
+  account instead of stopping with "This session belongs to another
+  account" (Claude Code 2.1.339 and later).
 - Saved profiles live in a single private Keychain entry owned by
   SwitchBar; `profiles.json` holds only non-secret metadata (mode 0600).
 - Keychain access goes through `/usr/bin/security` — the same mechanism

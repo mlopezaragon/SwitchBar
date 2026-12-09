@@ -99,3 +99,65 @@ private let credencialesA = """
     let activa = try store.readActiveIdentity()
     #expect(activa?.accountUuid == "uuid-b")
 }
+
+// MARK: - Pasos entre cuentas aprobados
+
+private func leerJSON(_ url: URL) throws -> [String: Any] {
+    try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+}
+
+@Test func losPasosVanEnLosDosSentidosYConElFormatoDeClaudeCode() {
+    let a = ClaudeCodeStore.sessionLoginKey(accountUuid: "uA", organizationUuid: "oA")
+    let b = ClaudeCodeStore.sessionLoginKey(accountUuid: "uB", organizationUuid: "oB")
+    #expect(a == "login:uA:oA")
+    #expect(ClaudeCodeStore.accountMoves(among: [a, b]) == [
+        "login:uA:oA>login:uB:oB",
+        "login:uB:oB>login:uA:oA",
+    ])
+    #expect(ClaudeCodeStore.accountMoves(among: [a]).isEmpty)
+}
+
+@Test func aprobarPasosConservaLoQueHabiaYNoReescribeSiYaEstan() throws {
+    let (store, _, jsonURL) = try makeStore()
+    try Data("""
+    {"otraClave": 1, "approvedAccountMoves": {"login:x:y>login:z:w": true}}
+    """.utf8).write(to: jsonURL)
+    let pasos: Set<String> = ["login:uA:oA>login:uB:oB", "login:uB:oB>login:uA:oA"]
+
+    #expect(try store.approveAccountMoves(pasos) == 2)
+    let dict = try leerJSON(jsonURL)
+    let aprobados = dict["approvedAccountMoves"] as! [String: Any]
+    #expect(aprobados.count == 3)
+    #expect(aprobados["login:x:y>login:z:w"] as? Bool == true)
+    #expect(aprobados["login:uA:oA>login:uB:oB"] as? Bool == true)
+    #expect(dict["otraClave"] as? Int == 1)
+
+    // Claude Code reescribe el fichero a menudo: sin nada nuevo, no se toca.
+    let antes = try Data(contentsOf: jsonURL)
+    try FileManager.default.removeItem(at: jsonURL.appendingPathExtension("claudeswitch-backup"))
+    #expect(try store.approveAccountMoves(pasos) == 0)
+    #expect(try Data(contentsOf: jsonURL) == antes)
+    #expect(!FileManager.default.fileExists(atPath: jsonURL.appendingPathExtension("claudeswitch-backup").path))
+}
+
+@Test func aprobarPasosNoCreaElFicheroNiPisaUnoCorrupto() throws {
+    let (store, _, jsonURL) = try makeStore()
+    #expect(try store.approveAccountMoves(["login:a:o>login:b:o"]) == 0)
+    #expect(!FileManager.default.fileExists(atPath: jsonURL.path))
+
+    try Data("{fichero a medias".utf8).write(to: jsonURL)
+    #expect(throws: CoreError.self) {
+        try store.approveAccountMoves(["login:a:o>login:b:o"])
+    }
+    #expect(String(data: try Data(contentsOf: jsonURL), encoding: .utf8) == "{fichero a medias")
+}
+
+@Test func escribirIdentidadApruebaLosPasosEnLaMismaEscritura() throws {
+    let (store, _, jsonURL) = try makeStore()
+    try Data("{\"approvedAccountMoves\": {\"login:x:y>login:z:w\": true}}".utf8).write(to: jsonURL)
+    let nueva = try AccountIdentity(oauthAccountJSON: Data("{\"accountUuid\": \"uB\", \"emailAddress\": \"b@b.com\", \"organizationUuid\": \"oB\"}".utf8))
+    try store.writeActiveIdentity(nueva, approvingAccountMoves: ["login:uA:oA>login:uB:oB"])
+    let aprobados = try leerJSON(jsonURL)["approvedAccountMoves"] as! [String: Any]
+    #expect(Set(aprobados.keys) == ["login:x:y>login:z:w", "login:uA:oA>login:uB:oB"])
+    #expect(try store.readActiveIdentity()?.id == "uB/oB")
+}

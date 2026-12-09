@@ -112,7 +112,10 @@ autorización OAuth por su cuenta.
 - Claude Code conserva su sesión oficial en su propia entrada del Llavero y
   en `~/.claude.json`. Al cambiar, SwitchBar sustituye únicamente los
   bloques `claudeAiOauth` y `oauthAccount`; las credenciales MCP y las
-  demás claves se preservan.
+  demás claves se preservan. Además añade a `approvedAccountMoves` de
+  Claude Code los pasos entre tus cuentas guardadas, para que las sesiones
+  abiertas sigan con la cuenta nueva en vez de pararse con «This session
+  belongs to another account» (Claude Code 2.1.339 y posteriores).
 - Los perfiles guardados viven en una única entrada privada del Llavero
   propiedad de SwitchBar; `profiles.json` solo contiene metadatos no
   secretos (permisos 0600).

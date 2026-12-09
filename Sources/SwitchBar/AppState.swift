@@ -689,6 +689,14 @@ final class AppState {
         let profiles = self.profiles
         let engine = self.engine
         let outcome = await offMain { () -> LocalLoadOutcome in
+            // Una cuenta recién añadida, o todas la primera vez tras
+            // actualizar, quedan aprobadas en Claude Code antes de su primer
+            // cambio. Sin nada nuevo no escribe; un fallo no impide cargar.
+            if let added = try? engine.approveMovesBetweenSavedAccounts(), added > 0 {
+                Diagnostics.account.notice(
+                    "Approved \(added, privacy: .public) account moves in ~/.claude.json"
+                )
+            }
             do {
                 var list = try profiles.loadProfiles()
                 let identity = try store.readActiveIdentity()

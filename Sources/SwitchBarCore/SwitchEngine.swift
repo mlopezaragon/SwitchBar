@@ -189,7 +189,10 @@ public final class SwitchEngine: @unchecked Sendable {
         let newBlob = try base.replacingCredentials(creds)
         try store.writeCredentialsBlob(newBlob)
         do {
-            try store.writeActiveIdentity(identity)
+            try store.writeActiveIdentity(
+                identity,
+                approvingAccountMoves: Self.accountMoves(among: all)
+            )
         } catch {
             // Revertir el Llavero para no dejar credenciales e identidad descasadas.
             if let blob { try? store.writeCredentialsBlob(blob) }
@@ -239,7 +242,10 @@ public final class SwitchEngine: @unchecked Sendable {
 
         let identity = try target.identity()
         do {
-            try store.writeActiveIdentity(identity)
+            try store.writeActiveIdentity(
+                identity,
+                approvingAccountMoves: Self.accountMoves(among: all)
+            )
         } catch {
             if let readableBlob {
                 try? store.writeCredentialsBlob(readableBlob)
@@ -250,6 +256,36 @@ public final class SwitchEngine: @unchecked Sendable {
             defaults.set([previous, profileID], forKey: Self.lastSwitchKey)
         }
         return identity
+    }
+
+    /// Pasos entre cualquier par de perfiles guardados, en los dos sentidos,
+    /// con el nombre que les da Claude Code (ver
+    /// `ClaudeCodeStore.approvedAccountMovesKey`). Un perfil sin organización
+    /// (anterior a la 1.0.4 y sin ella en su identidad) no se puede nombrar y
+    /// queda fuera.
+    public static func accountMoves(among profiles: [AccountProfile]) -> Set<String> {
+        let logins = Set(profiles.compactMap { profile -> String? in
+            guard let organizationUuid = profile.organizationUuid,
+                  !organizationUuid.isEmpty else { return nil }
+            return ClaudeCodeStore.sessionLoginKey(
+                accountUuid: profile.accountUuid,
+                organizationUuid: organizationUuid
+            )
+        })
+        return ClaudeCodeStore.accountMoves(among: logins)
+    }
+
+    /// Aprueba en Claude Code los pasos entre las cuentas guardadas que aún
+    /// no lo estén, para que un cambio de cuenta no pare las sesiones
+    /// abiertas. Se llama al arrancar y tras cada cambio del estado local,
+    /// así una cuenta recién añadida queda cubierta antes de su primer cambio.
+    /// Devuelve cuántos pasos añadió (0 si ya estaban todos).
+    @discardableResult
+    public func approveMovesBetweenSavedAccounts() throws -> Int {
+        operationLock.lock(); defer { operationLock.unlock() }
+        return try store.approveAccountMoves(
+            Self.accountMoves(among: try profiles.loadProfiles())
+        )
     }
 
     /// Alta de cuenta: guarda la sesión activa de Claude Code como perfil.

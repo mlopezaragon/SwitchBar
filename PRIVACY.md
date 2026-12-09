@@ -6,7 +6,10 @@ it reads, what it stores, and what it sends.
 ## What it reads
 
 - `~/.claude.json` — only the `oauthAccount` block (account id, e-mail,
-  display name), to know which account is active in Claude Code.
+  display name), to know which account is active in Claude Code, and the
+  `approvedAccountMoves` list, where SwitchBar adds the moves between your
+  saved accounts (account and organization ids only) so open Claude Code
+  sessions are not stopped by a switch.
 - The "Claude Code-credentials" Keychain entry — only when you switch or
   capture an account, through `/usr/bin/security`.
 - Claude Code's transcripts in `~/.claude/projects` — only the usage fields

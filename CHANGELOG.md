@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.8.1 — 2026-12-09
+
+- Switching accounts no longer stops your open Claude Code sessions. Since
+  Claude Code 2.1.339, every terminal whose session began on another
+  account stops with "This session belongs to another account", sends
+  nothing until you answer, and its running subagents end with an error;
+  an automatic switch did that in every terminal at once. Its "Continue,
+  and don't ask again" option approves a single move, in one direction.
+  SwitchBar now approves every move between the accounts you saved (and
+  each team organization of the same person) in Claude Code's
+  `approvedAccountMoves`, at launch, when an account is added and in the
+  same write as each switch, so sessions continue on the new account as
+  they did before 2.1.339. Moves you approved yourself are kept; accounts
+  saved before 1.0.4 without an organization are left out, because Claude
+  Code names every account with its organization. Nothing is written when
+  all moves are already approved.
+
 ## 1.8.0 — 2026-12-07
 
 - Codex in SwitchBar. If Codex (the CLI or the desktop app) is on this Mac,

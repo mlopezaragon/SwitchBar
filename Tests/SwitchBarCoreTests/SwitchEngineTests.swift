@@ -351,3 +351,50 @@ private func activarCuenta(_ e: Entorno, uuid: String, email: String, token: Str
     #expect(try e.engine.restoreIdentityOfActiveCredentials() == nil)
     #expect(try Data(contentsOf: e.jsonURL) == antes)
 }
+
+// MARK: - Pasos entre cuentas aprobados en Claude Code
+
+private func guardarPerfil(_ e: Entorno, uuid: String, org: String?, email: String, token: String) throws {
+    let orgJSON = org.map { ", \"organizationUuid\": \"\($0)\"" } ?? ""
+    let identidad = try AccountIdentity(oauthAccountJSON: Data("{\"accountUuid\": \"\(uuid)\", \"emailAddress\": \"\(email)\"\(orgJSON)}".utf8))
+    let creds = try OAuthCredentials(claudeAiOauthJSON: Data("{\"accessToken\": \"\(token)\", \"refreshToken\": \"ref-\(token)\", \"expiresAt\": 2}".utf8))
+    try e.profiles.saveProfile(identity: identidad, credentials: creds)
+}
+
+private func pasosAprobados(_ e: Entorno) throws -> Set<String> {
+    let dict = try JSONSerialization.jsonObject(with: Data(contentsOf: e.jsonURL)) as! [String: Any]
+    return Set((dict[ClaudeCodeStore.approvedAccountMovesKey] as? [String: Any] ?? [:]).keys)
+}
+
+@Test func cambiarDejaAprobadosLosPasosEntreTodasLasCuentasGuardadas() throws {
+    let e = try makeEntorno()
+    try guardarPerfil(e, uuid: "uA", org: "oA", email: "a@a.com", token: "tA")
+    try guardarPerfil(e, uuid: "uB", org: "oB", email: "b@b.com", token: "tB")
+    // La misma persona en su organización personal y en la de un equipo.
+    try guardarPerfil(e, uuid: "uB", org: "oT", email: "b@b.com", token: "tBT")
+    // Sin organización no hay forma de nombrarla en Claude Code.
+    try guardarPerfil(e, uuid: "uC", org: nil, email: "c@c.com", token: "tC")
+    try Data("{\"otherSetting\": true}".utf8).write(to: e.jsonURL)
+
+    try e.engine.switchTo("uA/oA")
+
+    let aprobados = try pasosAprobados(e)
+    #expect(aprobados.count == 6)
+    #expect(aprobados.contains("login:uB:oT>login:uA:oA"))
+    #expect(aprobados.contains("login:uA:oA>login:uB:oT"))
+    #expect(aprobados.contains("login:uB:oB>login:uB:oT"))
+    #expect(!aprobados.contains { $0.contains("uC") })
+}
+
+@Test func unaCuentaNuevaQuedaAprobadaAntesDeSuPrimerCambio() throws {
+    let e = try makeEntorno()
+    try guardarPerfil(e, uuid: "uA", org: "oA", email: "a@a.com", token: "tA")
+    try guardarPerfil(e, uuid: "uB", org: "oB", email: "b@b.com", token: "tB")
+    try Data("{\"otherSetting\": true}".utf8).write(to: e.jsonURL)
+    #expect(try e.engine.approveMovesBetweenSavedAccounts() == 2)
+
+    try guardarPerfil(e, uuid: "uN", org: "oN", email: "n@n.com", token: "tN")
+    #expect(try e.engine.approveMovesBetweenSavedAccounts() == 4)
+    #expect(try e.engine.approveMovesBetweenSavedAccounts() == 0)
+    #expect(try pasosAprobados(e).count == 6)
+}
