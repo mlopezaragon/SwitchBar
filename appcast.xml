@@ -4,13 +4,13 @@
     <title>SwitchBar</title>
     <link>https://github.com/mlopezaragon/SwitchBar</link>
     <item>
-      <title>SwitchBar 1.8.0</title>
-      <pubDate>Mon, 07 Dec 2026 23:10:58 +0000</pubDate>
-      <sparkle:version>34</sparkle:version>
-      <sparkle:shortVersionString>1.8.0</sparkle:shortVersionString>
+      <title>SwitchBar 1.8.1</title>
+      <pubDate>Wed, 09 Dec 2026 10:05:50 +0000</pubDate>
+      <sparkle:version>35</sparkle:version>
+      <sparkle:shortVersionString>1.8.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <link>https://github.com/mlopezaragon/SwitchBar/releases/tag/v1.8.0</link>
-      <enclosure url="https://github.com/mlopezaragon/SwitchBar/releases/download/v1.8.0/SwitchBar-1.8.0.dmg" sparkle:edSignature="KR2X0QrpKuwZ8emNZ5NliLXQsNUl+qCY4rSz+YzV54Mp1SQGbStZ8BMFpRWVsaRN0OdgPSaY7Kue+r5CivekDg==" length="4829981" type="application/octet-stream"/>
+      <link>https://github.com/mlopezaragon/SwitchBar/releases/tag/v1.8.1</link>
+      <enclosure url="https://github.com/mlopezaragon/SwitchBar/releases/download/v1.8.1/SwitchBar-1.8.1.dmg" sparkle:edSignature="rh4b0iiyhbfcD4SjmQK1toVy7ZHXIBSs/9fsKWqrCoCAXXMcqsEQGt85YLsOV6CUrpwQg2BC26jcs41GbENYCw==" length="4836948" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
