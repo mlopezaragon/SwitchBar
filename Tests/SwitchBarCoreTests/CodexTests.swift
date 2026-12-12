@@ -93,9 +93,33 @@ private func totals(_ ledger: TokenUsageLedger, account: String? = nil) -> Token
     #expect(ModelPricing.cost(of: counts, model: "codex") == nil)
 }
 
+@Test func preciosDeGPT56YDelRevisorDeCodex() throws {
+    let counts = TokenCounts(input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000)
+    // GPT-5.6 Sol, Terra y Luna: entrada, caché y salida por millón.
+    #expect(abs(try #require(ModelPricing.cost(of: counts, model: "gpt-5.6-sol")) - (5 + 0.50 + 30)) < 1e-9)
+    #expect(abs(try #require(ModelPricing.cost(of: counts, model: "gpt-5.6-terra")) - (2 + 0.20 + 12)) < 1e-9)
+    let luna = try #require(ModelPricing.cost(of: counts, model: "gpt-5.6-luna"))
+    #expect(abs(luna - (0.20 + 0.02 + 1.20)) < 1e-9)
+    // También tienen tarifa de contexto largo: 2× entrada y caché, 1,5× salida.
+    let long = try #require(ModelPricing.cost(of: counts, model: "gpt-5.6-sol", variant: .promptOver272K))
+    #expect(abs(long - (10 + 1 + 45)) < 1e-9)
+    // La escritura de caché de 30 min cuesta 1,25× la entrada: 6,25 $ en Sol.
+    let write = try #require(ModelPricing.cost(of: TokenCounts(cacheWrite5m: 1_000_000), model: "gpt-5.6-sol"))
+    #expect(abs(write - 6.25) < 1e-9)
+    // GPT-5.3 Codex no tiene tarifa de contexto largo.
+    #expect(ModelPricing.cost(of: TokenCounts(input: 1_000_000), model: "gpt-5.3-codex", variant: .promptOver272K) == 1.75)
+    // El revisor automático se cobra como GPT-5.6 Luna.
+    #expect(ModelPricing.cost(of: counts, model: "codex-auto-review") == luna)
+    #expect(ModelPricing.cost(of: counts, model: "codex-auto-review", variant: .promptOver272K)
+        == ModelPricing.cost(of: counts, model: "gpt-5.6-luna", variant: .promptOver272K))
+}
+
 @Test func nombresDeLosModelosDeOpenAI() {
     #expect(ModelPricing.displayName("gpt-6.2-astra") == "GPT-6.2 Astra")
     #expect(ModelPricing.displayName("gpt-6.3-astra") == "GPT-6.3 Astra")
+    #expect(ModelPricing.displayName("gpt-5.6-luna") == "GPT-5.6 Luna")
+    #expect(ModelPricing.displayName("codex-auto-review") == "Codex Auto Review")
+    #expect(ModelPricing.displayName("codex") == "Codex")
     #expect(ModelPricing.displayName("gpt-6-astra-2026-09-03") == "GPT-6 Astra")
     #expect(ModelPricing.displayName("gpt-5.3-codex") == "GPT-5.3 Codex")
     #expect(ModelPricing.canonicalID("gpt-6-astra-2026-09-03") == "gpt-6-astra")

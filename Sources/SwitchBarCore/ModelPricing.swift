@@ -44,6 +44,14 @@ public enum ModelPricing {
     /// Una búsqueda web del servidor: 10 $ cada mil.
     public static let webSearchPrice = 0.01
 
+    /// El revisor automático de Codex: el subagente que decide si una
+    /// acción puede seguir sin preguntar (`approvals_reviewer =
+    /// "auto_review"`). OpenAI no publica su precio ni el modelo en que se
+    /// basa; se cobra como GPT-5.6 Luna, el modelo con el que coincide en
+    /// todo lo que Codex dice de él (generación GPT-5, contexto, modo
+    /// rápido y niveles de razonamiento). Es una estimación.
+    static let codexAutoReview = "codex-auto-review"
+
     private static let catalog: [String: ModelPrice] = {
         var table: [String: ModelPrice] = [:]
         func add(_ ids: [String], _ input: Double, _ output: Double, read: Double? = nil) {
@@ -73,6 +81,9 @@ public enum ModelPricing {
         add(["gpt-6-sol"], 2, 10, read: 0.20)
         add(["gpt-6.1-terra"], 1, 5, read: 0.05)
         add(["gpt-6-luna"], 0.10, 0.50, read: 0.01)
+        add(["gpt-5.6-sol"], 5, 30, read: 0.50)
+        add(["gpt-5.6-terra"], 2, 12, read: 0.20)
+        add(["gpt-5.6-luna", codexAutoReview], 0.20, 1.20, read: 0.02)
         add(["gpt-5.3-codex"], 1.75, 14, read: 0.175)
         return table
     }()
@@ -112,9 +123,9 @@ public enum ModelPricing {
            variant.contains(.promptOver200K) {
             price = price.scaled(input: 2, output: 1.5)
         }
-        // GPT-6 con más de 272 000 tokens de prompt: entrada y caché al
-        // doble, salida a 1,5×.
-        if id.hasPrefix("gpt-6"), variant.contains(.promptOver272K) {
+        // GPT-6 y GPT-5.6 con más de 272 000 tokens de prompt: entrada y
+        // caché al doble, salida a 1,5×. GPT-5.3 Codex no tiene esa tarifa.
+        if hasLongContextRate(id), variant.contains(.promptOver272K) {
             price = price.scaled(input: 2, output: 1.5)
         }
         // El modo rápido cuesta el doble en todos los modelos que lo ofrecen.
@@ -122,6 +133,10 @@ public enum ModelPricing {
             price = price.scaled(input: 2, output: 2)
         }
         return price
+    }
+
+    private static func hasLongContextRate(_ id: String) -> Bool {
+        id.hasPrefix("gpt-6") || id.hasPrefix("gpt-5.6") || id == codexAutoReview
     }
 
     /// Coste en dólares; `nil` si no se conoce el precio del modelo.
@@ -137,13 +152,16 @@ public enum ModelPricing {
     }
 
     /// Nombre corto para la interfaz: «Opus 5.5», «Haiku 4.5», «Sonnet 3.7»,
-    /// «GPT-6.2 Astra».
+    /// «GPT-6.2 Astra», «Codex Auto Review».
     public static func displayName(_ model: String) -> String {
         let id = canonicalID(model)
         let parts = id.split(separator: "-").map(String.init)
         if parts.first == "gpt", parts.count >= 2 {
             let rest = parts.dropFirst(2).map { $0.prefix(1).uppercased() + $0.dropFirst() }
             return (["GPT-" + parts[1]] + rest).joined(separator: " ")
+        }
+        if parts.first == "codex" {
+            return parts.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
         }
         guard parts.first == "claude", parts.count >= 2 else { return model }
         let rest = Array(parts.dropFirst())

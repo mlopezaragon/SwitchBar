@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.8.3 — 2026-12-12
+
+- Every model Codex offers now has a price in the usage window, so none
+  is left out of the cost:
+  - GPT-5.6 Sol, GPT-5.6 Terra and GPT-5.6 Luna, at their Standard API
+    prices (developers.openai.com, December 12, 2026), with the
+    over-272K-token long-context rates.
+  - Codex Auto Review (`codex-auto-review`), the reviewer subagent that
+    decides whether an action may go ahead without asking you
+    (`approvals_reviewer = "auto_review"`). OpenAI publishes neither its
+    price nor the model it is based on, so its cost is an estimate: it is
+    priced as GPT-5.6 Luna, the model it matches in everything Codex says
+    about it (GPT-5 generation, context window, fast mode and reasoning
+    levels).
+- Codex Auto Review is named as such in the usage window instead of
+  `codex-auto-review`.
+
 ## 1.8.2 — 2026-12-12
 
 - GPT-6.3 Astra in the usage window. Codex replies made with GPT-6.3 Astra
