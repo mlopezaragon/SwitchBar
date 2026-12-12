@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.2 — 2026-12-12
+
+- GPT-6.3 Astra in the usage window. Codex replies made with GPT-6.3 Astra
+  were recorded, but the model had no price, so they counted as $0: they
+  were missing from the cost chart (the default view) and sat at the bottom
+  of the model table. GPT-6.3 Astra now has its Standard API price
+  (developers.openai.com, December 12, 2026: $8 input, $0.40 cached input,
+  $40 output per million tokens, with the over-272K-token long-context
+  rates), the same as GPT-6.2 Astra. Usage already recorded is priced
+  at once; nothing is read again.
+
 ## 1.8.1 — 2026-12-09
 
 - Switching accounts no longer stops your open Claude Code sessions. Since

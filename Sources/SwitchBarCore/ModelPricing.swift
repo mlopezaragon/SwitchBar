@@ -38,7 +38,7 @@ public struct ModelPrice: Sendable, Equatable {
 /// costado el mismo trabajo pagando el API, que es la única forma de
 /// comparar el uso entre modelos y entre cuentas con una misma unidad.
 /// Precios de platform.claude.com a 2026-11-03 y, para los modelos de
-/// OpenAI, de developers.openai.com/api/docs/pricing a 2026-12-07 (tarifa
+/// OpenAI, de developers.openai.com/api/docs/pricing a 2026-12-12 (tarifa
 /// Standard).
 public enum ModelPricing {
     /// Una búsqueda web del servidor: 10 $ cada mil.
@@ -67,7 +67,7 @@ public enum ModelPricing {
         add(["claude-3-5-haiku"], 0.80, 4)
         add(["claude-3-haiku"], 0.25, 1.25)
         // OpenAI (Codex). La entrada en caché es la «cached input».
-        add(["gpt-6.2-astra"], 8, 40, read: 0.40)
+        add(["gpt-6.3-astra", "gpt-6.2-astra"], 8, 40, read: 0.40)
         add(["gpt-6-astra"], 10, 50, read: 1.00)
         add(["gpt-6.2-sol", "gpt-6.1-sol"], 2, 10, read: 0.10)
         add(["gpt-6-sol"], 2, 10, read: 0.20)

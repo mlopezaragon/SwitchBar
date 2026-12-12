@@ -84,6 +84,9 @@ private func totals(_ ledger: TokenUsageLedger, account: String? = nil) -> Token
     // Más de 272 000 tokens de prompt: entrada y caché al doble, salida a 1,5×.
     let long = try #require(ModelPricing.cost(of: counts, model: "gpt-6.2-astra", variant: .promptOver272K))
     #expect(abs(long - (16 + 0.80 + 60)) < 1e-9)
+    // GPT-6.3 Astra cuesta lo mismo que GPT-6.2 Astra, también en contexto largo.
+    #expect(ModelPricing.cost(of: counts, model: "gpt-6.3-astra") == cost)
+    #expect(ModelPricing.cost(of: counts, model: "gpt-6.3-astra", variant: .promptOver272K) == long)
     #expect(ModelPricing.cost(of: TokenCounts(input: 1_000_000), model: "gpt-6.1-terra") == 1)
     // La marca de contexto largo de OpenAI no toca a los modelos de Claude.
     #expect(ModelPricing.cost(of: TokenCounts(input: 1_000_000), model: "claude-opus-5-5", variant: .promptOver272K) == 4)
@@ -92,6 +95,7 @@ private func totals(_ ledger: TokenUsageLedger, account: String? = nil) -> Token
 
 @Test func nombresDeLosModelosDeOpenAI() {
     #expect(ModelPricing.displayName("gpt-6.2-astra") == "GPT-6.2 Astra")
+    #expect(ModelPricing.displayName("gpt-6.3-astra") == "GPT-6.3 Astra")
     #expect(ModelPricing.displayName("gpt-6-astra-2026-09-03") == "GPT-6 Astra")
     #expect(ModelPricing.displayName("gpt-5.3-codex") == "GPT-5.3 Codex")
     #expect(ModelPricing.canonicalID("gpt-6-astra-2026-09-03") == "gpt-6-astra")
