@@ -37,7 +37,7 @@ public struct ModelPrice: Sendable, Equatable {
 /// Las suscripciones no cobran por token: esta cifra dice cuánto habría
 /// costado el mismo trabajo pagando el API, que es la única forma de
 /// comparar el uso entre modelos y entre cuentas con una misma unidad.
-/// Precios de platform.claude.com a 2026-11-03 y, para los modelos de
+/// Precios de platform.claude.com a 2026-12-22 y, para los modelos de
 /// OpenAI, de developers.openai.com/api/docs/pricing a 2026-12-12 (tarifa
 /// Standard).
 public enum ModelPricing {
@@ -62,11 +62,11 @@ public enum ModelPricing {
         add(["claude-fable-5-2", "claude-mythos-5-2"], 8, 40, read: 0.20)
         add(["claude-fable-5-1", "claude-mythos-5-1"], 10, 50, read: 0.25)
         add(["claude-fable-5", "claude-mythos-5"], 10, 50, read: 1.00)
-        add(["claude-opus-5-5"], 4, 20, read: 0.20)
+        add(["claude-opus-5-6", "claude-opus-5-5"], 4, 20, read: 0.20)
         add(["claude-opus-5", "claude-opus-4-8", "claude-opus-4-7",
              "claude-opus-4-6", "claude-opus-4-5"], 5, 25)
         add(["claude-opus-4-1", "claude-opus-4", "claude-3-opus"], 15, 75)
-        add(["claude-sonnet-5-5"], 2, 10, read: 0.10)
+        add(["claude-sonnet-5-6", "claude-sonnet-5-5"], 2, 10, read: 0.10)
         add(["claude-sonnet-5"], 2, 10)
         add(["claude-sonnet-4-6", "claude-sonnet-4-5", "claude-sonnet-4",
              "claude-3-7-sonnet", "claude-3-5-sonnet"], 3, 15)

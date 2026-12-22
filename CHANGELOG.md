@@ -45,6 +45,9 @@
   5-hour and weekly caps, or stop sharing it), with the same rules as the
   panel sliders and the same locked write, and SwitchBar applies it at
   once. The state shows each shared account's caps, as the panel does.
+- Usage and cost: prices for Claude Opus 5.6 and Sonnet 5.6. Their tokens
+  were recorded but counted as $0, so the days spent on them showed almost no
+  cost. Past days are corrected too.
 
 ## 1.9.0 — 2026-12-14
 

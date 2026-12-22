@@ -44,6 +44,17 @@ import Testing
     #expect(ModelPricing.cost(of: million, model: "claude-haiku-5-5", variant: .promptOver100K) == 0.50)
     #expect(ModelPricing.cost(of: million, model: "claude-opus-5-5", variant: .fast) == 8)
     #expect(ModelPricing.cost(of: million, model: "claude-fable-5-2") == 8)
+    // Opus 5.6 y Sonnet 5.6 cuestan lo mismo que sus versiones 5.5.
+    let mixed = TokenCounts(
+        input: 1_000_000, output: 1_000_000,
+        cacheWrite5m: 1_000_000, cacheWrite1h: 1_000_000,
+        cacheRead: 1_000_000
+    )
+    let opus56 = try #require(ModelPricing.cost(of: mixed, model: "claude-opus-5-6"))
+    #expect(abs(opus56 - 37.20) < 1e-9)
+    let sonnet56 = try #require(ModelPricing.cost(of: mixed, model: "claude-sonnet-5-6"))
+    #expect(abs(sonnet56 - 18.60) < 1e-9)
+    #expect(ModelPricing.cost(of: million, model: "claude-opus-5-6", variant: .fast) == 8)
     #expect(ModelPricing.cost(of: million, model: "claude-desconocido-9") == nil)
     let searches = TokenCounts(webSearches: 100)
     #expect(abs(try #require(ModelPricing.cost(of: searches, model: "claude-opus-5-5")) - 1) < 1e-9)
