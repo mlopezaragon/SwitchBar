@@ -21,9 +21,13 @@ it reads, what it stores, and what it sends.
   `CODEX_HOME`) — only the usage events (token counts, plan limits, credit
   balance, time), the model of each turn and the ChatGPT account id of each
   thread — and the public claims of the `id_token` in `~/.codex/auth.json`
-  (e-mail, account id, plan), to label the Codex card. Codex's access and
-  refresh tokens are never used, stored or sent, and SwitchBar never
-  contacts OpenAI.
+  (e-mail, account id, plan), to label the Codex card. Codex's refresh
+  token is never used, stored or sent. Its access token is used for one
+  thing only, and only if you turn on "Check the ChatGPT renewal" in the
+  Subscriptions window: a read-only request to OpenAI for your
+  subscription's renewal date (see below). It is read from `auth.json`
+  each time, never stored or renewed by SwitchBar, and not sent when it
+  has expired.
 
 ## What it stores, locally only
 
@@ -43,16 +47,33 @@ it reads, what it stores, and what it sends.
 - `codex-usage.json` and `codex-usage-keys.bin` in the same folder, file
   mode 0600 — the same for Codex, plus the current model and last token
   total of each recent Codex thread.
-- App preferences (thresholds, polling interval) in standard macOS user
-  defaults.
+- `subscriptions.json` in the same folder, file mode 0600 — for each
+  subscription, its status and start date (Claude), its renewal date, plan
+  and whether it will renew (ChatGPT, only with the check on), and what you
+  entered: confirmed renewal dates, accounts you marked as cancelled and
+  the prices you pay. No tokens, no payment details.
+- App preferences (thresholds, polling interval, and for which accounts you
+  noted a free limit reset as used or were reminded of it) in standard macOS
+  user defaults.
+- `api.sock` in the same folder, mode 0600, while SwitchBar is running: the
+  local API for other apps of the same user on this Mac (Cetro, for
+  example). Each connection is checked to come from your own user. It
+  answers with what the panel shows (accounts by id, display name and plan,
+  limits, your caps on a shared account, forecast, token usage). Switching,
+  undoing, turning automatic switching on or off and changing your caps on a
+  shared account are only accepted from Cetro, checked by its code
+  signature, and go through the same checks as the panel. It never sends
+  tokens, credentials or e-mail addresses, and it is removed when SwitchBar
+  quits.
 
 ## What it sends, and to whom
 
 | Destination | Purpose | Credentials |
 |---|---|---|
-| `api.anthropic.com` | Read-only usage query | The account's own OAuth token |
+| `api.anthropic.com` | Read-only usage query, and every 12 hours a read-only profile query for the subscription's status and start date | The account's own OAuth token |
 | `platform.claude.com` | Standard OAuth token refresh for inactive profiles | The account's own refresh token |
 | `status.claude.com` | Public service status | None |
+| `chatgpt.com` | Only with "Check the ChatGPT renewal" on (off by default): read-only subscription query, every 6 hours and when the Subscriptions window opens | Codex's access token from `~/.codex/auth.json` |
 
 There is no telemetry, no analytics, no crash reporting, and no server of
 ours. SwitchBar never transmits your tokens, e-mail, or usage data to any

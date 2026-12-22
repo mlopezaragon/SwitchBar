@@ -28,6 +28,18 @@ public struct AccountUsageState: Sendable {
     /// en una cuenta sin límite de 5 h (Ultra verificada), que no tiene
     /// ventana con la que medir. `nil` si todavía no se sabe.
     public var weeklyPace: Double?
+    /// Los mismos ritmos medidos a lo largo de los días, sin escalar por lo
+    /// que se trabaja ahora. Con ellos se decide si da tiempo a gastar un
+    /// cupo antes de que caduque (`AutoSwitchPolicy.weeklyQuotaAtRisk`).
+    public var usualFiveHourPace: Double?
+    public var usualWeeklyPace: Double?
+    /// El ritmo obligó a dejarla y su ventana de 5 h de entonces sigue
+    /// abierta: lo que le queda es para sus sesiones abiertas.
+    public var leftByPace: Bool
+    /// Restablecimiento gratuito que la cuenta aún no ha usado: lo que quede
+    /// sin gastar de su semana al usarlo se pierde, así que adelanta el plazo
+    /// para gastarla (ver `AutoSwitchPolicy.weeklyExpiry`).
+    public var pendingReset: PendingLimitReset?
 
     public init(
         id: String,
@@ -38,7 +50,11 @@ public struct AccountUsageState: Sendable {
         fiveHourPace: Double? = nil,
         fiveHourPaceUpper: Double? = nil,
         weeklyPerFiveHour: Double? = nil,
-        weeklyPace: Double? = nil
+        weeklyPace: Double? = nil,
+        usualFiveHourPace: Double? = nil,
+        usualWeeklyPace: Double? = nil,
+        leftByPace: Bool = false,
+        pendingReset: PendingLimitReset? = nil
     ) {
         self.id = id
         self.usage = usage
@@ -49,6 +65,10 @@ public struct AccountUsageState: Sendable {
         self.fiveHourPaceUpper = fiveHourPaceUpper
         self.weeklyPerFiveHour = weeklyPerFiveHour
         self.weeklyPace = weeklyPace
+        self.usualFiveHourPace = usualFiveHourPace
+        self.usualWeeklyPace = usualWeeklyPace
+        self.leftByPace = leftByPace
+        self.pendingReset = pendingReset
     }
 }
 
@@ -72,7 +92,9 @@ public enum CandidateRejection: Sendable, Equatable {
 /// de noviembre de 2026, también Team) se ordenan por lo que perdería su
 /// semana, sea cual sea su plan: primero las que no darían tiempo a gastarla
 /// antes de su reinicio y después las demás, y dentro de cada grupo la que
-/// antes se reinicia. Así se gasta primero el cupo que antes caduca.
+/// antes se reinicia. Así se gasta primero el cupo que antes caduca. Con un
+/// restablecimiento gratuito pendiente, la semana caduca al usarlo
+/// (`AutoSwitchPolicy.weeklyExpiry`).
 ///
 /// Una cuenta sin límite semanal a la vista (las Team antes de esa fecha, o
 /// si Anthropic vuelve a ocultarlo) solo gasta su ventana de 5 h, que vuelve
@@ -137,8 +159,9 @@ public enum QuotaUrgency: Int, Sendable, Comparable {
 ///    Después las de límite semanal, sea cual sea su plan: primero las que no
 ///    darían tiempo a gastar su semana antes del reinicio.
 /// 3. Dentro de cada grupo, la que antes perdería cupo, aunque sea por
-///    minutos: el reinicio de su semana o, sin semana a la vista, el de su
-///    ventana de 5 h abierta. Una ventana sin abrir no caduca.
+///    minutos: el reinicio de su semana (o el restablecimiento gratuito que
+///    tenga pendiente, si toca usarlo antes) o, sin semana a la vista, el de
+///    su ventana de 5 h abierta. Una ventana sin abrir no caduca.
 /// 4. Las que seguirían activas al menos `comfortableRunway`. Va después del
 ///    reinicio: una Team con mucha carga dura minutos, pero si su semana
 ///    caduca antes que la de una Ultra, se gasta antes.
@@ -206,6 +229,18 @@ public struct AutoSwitchPolicy: Sendable {
     /// Puntos de 5 h por hora que se pueden gastar de media como mucho: una
     /// ventana entera cada cinco horas.
     static let sustainablePace: Double = 20
+    /// Mientras está activa, la semana de una cuenta sigue contando como en
+    /// peligro hasta que le sobre este tiempo.
+    ///
+    /// Sin este margen, usarla unos minutos bastaba para que dejara de correr
+    /// peligro, la activa volvía a ser otra, y con esos minutos de espera
+    /// volvía a correrlo: las dos se pasaban el turno cada diez minutos, y
+    /// cada paso obliga a las sesiones a rehacer su contexto. Con ventana de
+    /// 5 h es una ventana entera, para gastarla de una vez; sin ella basta una
+    /// hora, que son dos de uso.
+    func activeRiskSlack(_ account: AccountUsageState) -> TimeInterval {
+        hasFiveHourLimit(account) ? 5 * 3_600 : 3_600
+    }
     /// Cuánto antes que la activa debe recuperarse otra cuenta, cuando
     /// ninguna tiene margen, para dejarla activa a la espera.
     public static let recoveryMargin: TimeInterval = 15 * 60
@@ -344,6 +379,21 @@ public struct AutoSwitchPolicy: Sendable {
         usage.sevenDay?.resetsAt ?? usage.sevenDayOpus?.resetsAt
     }
 
+    /// Cuándo se pierde lo que quede sin gastar de la semana general: en su
+    /// reinicio o, si toca antes, al usar el restablecimiento gratuito que la
+    /// cuenta tenga pendiente, que devuelve lo gastado y nada más.
+    ///
+    /// Una cuenta que ya lo usó se queda con su reinicio. Es lo que las
+    /// ordena entre sí: sin contar con él, una que se reinicia el 27 y ya ha
+    /// gastado el suyo iría antes que otra que se reinicia el 28 y pierde su
+    /// semana la noche del 24.
+    public func weeklyExpiry(_ account: AccountUsageState, now: Date = Date()) -> Date? {
+        let reset = account.usage?.sevenDay?.resetsAt
+        guard account.usage?.sevenDay != nil,
+              let planned = account.pendingReset?.deadline(now: now) else { return reset }
+        return reset.map { min($0, planned) } ?? planned
+    }
+
     /// La cuenta gasta un cupo semanal visible. Las Team lo informan desde el
     /// 2 de noviembre de 2026; antes solo informaban de Fable, su semana
     /// general no se veía y lo único que las limitaba a la vista era la
@@ -375,15 +425,15 @@ public struct AutoSwitchPolicy: Sendable {
     public func openWindowAtRisk(_ account: AccountUsageState, now: Date = Date()) -> Bool {
         guard let reset = openWindowReset(account, now: now) else { return false }
         let remaining = reset.timeIntervalSince(now)
-        guard let pace = account.fiveHourPace, pace > 0 else {
+        guard let pace = account.usualFiveHourPace ?? account.fiveHourPace, pace > 0 else {
             return remaining <= Self.unmeasuredWindowRisk
         }
         let room = triggerThreshold - fiveHourUtilization(account)
         return remaining * Self.assumedWorkShare <= room / pace * 3_600
     }
 
-    /// La semana de la cuenta se reiniciaría con cupo sin gastar aunque se
-    /// usara desde ahora todo lo que se suele trabajar.
+    /// La semana de la cuenta se perdería con cupo sin gastar (`weeklyExpiry`)
+    /// aunque se usara desde ahora todo lo que se suele trabajar.
     ///
     /// Su ventana de 5 h no deja gastar más de un cupo entero cada cinco
     /// horas, y cada punto de 5 h cuesta `weeklyPerFiveHour` de la semana.
@@ -391,25 +441,38 @@ public struct AutoSwitchPolicy: Sendable {
     /// ritmo semanal medido. Como no se trabaja sin parar, se cuenta con
     /// `assumedWorkShare` del tiempo que falta. Sin esa medida, se da por
     /// perdida la semana que se reinicia antes de `unmeasuredWeeklyRisk`.
-    public func weeklyQuotaAtRisk(_ account: AccountUsageState, now: Date = Date()) -> Bool {
+    ///
+    /// Los ritmos son los habituales, no los de la última media hora: esos
+    /// dependen de qué cuenta esté activa (en una Ultra no se miden, y recién
+    /// llegado a una Team salen bajos porque cuentan su rato en reposo). Con
+    /// ellos, cada una veía en peligro a la otra y se pasaban el turno cada
+    /// diez minutos.
+    ///
+    /// Con `whileActive`, además, `activeRiskSlack`.
+    public func weeklyQuotaAtRisk(
+        _ account: AccountUsageState, now: Date = Date(), whileActive: Bool = false
+    ) -> Bool {
         guard let weekly = account.usage?.sevenDay,
-              let reset = weekly.resetsAt, reset > now else { return false }
+              let reset = weeklyExpiry(account, now: now), reset > now else { return false }
         let room = weeklyThreshold - weekly.utilization
         guard room >= Self.minimumUsefulRoom else { return false }
         let remaining = reset.timeIntervalSince(now)
+        let slack = whileActive ? activeRiskSlack(account) : 0
         guard hasFiveHourLimit(account) else {
-            guard let pace = account.weeklyPace, pace > 0 else {
+            guard let pace = account.usualWeeklyPace ?? account.weeklyPace, pace > 0 else {
                 return remaining <= Self.unmeasuredWeeklyRisk
             }
-            return remaining * Self.assumedWorkShare <= room / pace * 3_600
+            return remaining * Self.assumedWorkShare <= room / pace * 3_600 + slack
         }
         guard let ratio = account.weeklyPerFiveHour, ratio > 0 else {
             return remaining <= Self.unmeasuredWeeklyRisk
         }
-        let pace = min(account.fiveHourPace ?? Self.sustainablePace, Self.sustainablePace)
+        let pace = min(
+            account.usualFiveHourPace ?? account.fiveHourPace ?? Self.sustainablePace, Self.sustainablePace
+        )
         guard pace > 0 else { return true }
         let needed = room / (pace * ratio) * 3_600
-        return remaining * Self.assumedWorkShare <= needed
+        return remaining * Self.assumedWorkShare <= needed + slack
     }
 
     /// Qué se perdería si la cuenta no se usara ahora.
@@ -544,15 +607,15 @@ public struct AutoSwitchPolicy: Sendable {
     /// contar cuando se usa. La semana de Fable no cuenta: sin semana general
     /// a la vista, lo que limita a la cuenta es su ventana de 5 h.
     public func expiryDeadline(_ account: AccountUsageState, now: Date = Date()) -> Date? {
-        [openWindowReset(account, now: now), account.usage?.sevenDay?.resetsAt]
+        [openWindowReset(account, now: now), weeklyExpiry(account, now: now)]
             .compactMap { $0 }
             .min()
     }
 
     /// Plazo que ordena a las cuentas de una misma urgencia.
     ///
-    /// Con límite semanal manda solo el reinicio de la semana, que es el
-    /// cupo que se pierde: lo que no se gaste en una ventana de 5 h se puede
+    /// Con límite semanal manda solo cuándo se pierde la semana, que es el
+    /// cupo que caduca: lo que no se gaste en una ventana de 5 h se puede
     /// gastar en la siguiente mientras dure la semana. Contar también el
     /// reinicio de la ventana abierta dejaba mandar a la cuenta abierta en
     /// último lugar: el 4 de noviembre de 2026, trabajando a unos 15 puntos
@@ -562,7 +625,7 @@ public struct AutoSwitchPolicy: Sendable {
         switch urgency {
         case .expiring, .open: expiryDeadline(account, now: now)
         case .renewable: nil
-        case .weekAtRisk, .reserve: account.usage?.sevenDay?.resetsAt
+        case .weekAtRisk, .reserve: weeklyExpiry(account, now: now)
         }
     }
 
@@ -657,6 +720,18 @@ public struct AutoSwitchPolicy: Sendable {
     /// con ritmo medido, seguir activo al menos `anticipationMinimumService`:
     /// un cambio para unos minutos no compensa. Los umbrales se respetan
     /// igual que en cualquier cambio.
+    ///
+    /// Una cuenta que se dejó por ritmo (`leftByPace`) no recupera el turno
+    /// hasta que se reinicie su ventana de 5 h: volver a ella duraba minutos,
+    /// porque el mismo ritmo la dejaba otra vez.
+    ///
+    /// Una cuenta sin ventana de 5 h (Ultra verificada) se gasta tan deprisa
+    /// como se trabaje: que su semana corra peligro no basta para dejar una
+    /// activa cuyo cupo no caduca más tarde, porque gastar antes una u otra
+    /// pierde lo mismo. Sin esta regla, varias Ultra con el mismo plazo (la
+    /// noche del restablecimiento gratuito) se pasarían el turno sin parar:
+    /// la que se usa deja de correr peligro y la que espera empieza a
+    /// correrlo.
     public func expiringQuotaTarget(
         active: AccountUsageState,
         all: [AccountUsageState],
@@ -665,17 +740,21 @@ public struct AutoSwitchPolicy: Sendable {
         guard anticipatesExpiringQuota,
               active.usage != nil,
               !shouldSwitch(active: active) else { return nil }
-        let activeUrgency = urgency(active, now: now)
+        var activeUrgency = urgency(active, now: now)
+        if activeUrgency == .reserve, weeklyQuotaAtRisk(active, now: now, whileActive: true) {
+            activeUrgency = .weekAtRisk
+        }
         let activeDeadline = deadline(active, urgency: activeUrgency, now: now)
         let ahead = all.filter { account in
             guard account.id != active.id,
-                  !account.leftByUser,
+                  !account.leftByUser, !account.leftByPace,
                   isCandidate(account),
                   usefulRoom(account) >= Self.anticipationMinimumRoom,
                   serviceTime(account, now: now).map({ $0 >= Self.anticipationMinimumService }) ?? true
             else { return false }
             let urgency = urgency(account, now: now)
-            if urgency != activeUrgency { return urgency < activeUrgency }
+            let paced = hasFiveHourLimit(account) || urgency != .weekAtRisk || activeUrgency != .reserve
+            if urgency != activeUrgency, paced { return urgency < activeUrgency }
             guard urgency != .open,
                   let deadline = deadline(account, urgency: urgency, now: now),
                   deadline > now else { return false }

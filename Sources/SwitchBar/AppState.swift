@@ -112,7 +112,7 @@ final class AppState {
     /// hecho por la app de un `/login` manual del usuario en la terminal.
     private var lastSwitchByApp: String?
     /// Evita que dos clics o un cambio manual y uno automático se solapen.
-    private var isSwitchingAccount = false
+    private(set) var isSwitchingAccount = false
     /// La evaluación automática puede consultar cuentas por su cuenta; sin
     /// este cerrojo esas consultas volverían a lanzar la evaluación.
     private var isEvaluatingAutoSwitch = false
@@ -135,11 +135,20 @@ final class AppState {
     /// ventana de 5 h que tenían abierta (cinco horas como mucho). Ver
     /// `AccountUsageState.leftByUser`.
     private var leftByUserUntil: [String: Date] = [:]
+    /// Cuentas que el ritmo obligó a dejar, hasta que se reinicie la ventana
+    /// de 5 h que tenían abierta.
+    private var leftByPaceUntil: [String: Date] = [:]
     /// Lecturas recientes de cada cuenta, para medir a qué ritmo se gastan.
     private var usageHistory = UsageHistory()
     /// Ritmo habitual de cada cuenta y de cada plan, recalculado al llegar
     /// lecturas nuevas.
     private(set) var paceModel = PaceModel()
+    /// Cuándo se vio en el historial que cada cuenta usaba el restablecimiento
+    /// gratuito de la oferta en curso.
+    private var limitResetDetectedAt: [String: Date] = [:]
+    /// Lo que el usuario ha corregido a mano sobre esos restablecimientos.
+    private var limitResetMarks = LimitResetMarks()
+    private var limitResetReminder = LimitResetReminder()
     private var lastHistorySave: Date?
     private let historySaveInterval: TimeInterval = 5 * 60
     /// Último aviso de que se va a acabar el cupo, para no repetirlo.
@@ -172,6 +181,7 @@ final class AppState {
         self.useFableForAutoSwitch = preferences.useFableForAutoSwitch
         self.anticipateExpiringQuota = preferences.anticipateExpiringQuota
         self.switchByPace = preferences.switchByPace
+        self.limitResetMarks = preferences.limitResetMarks
         self.pollIntervalSeconds = preferences.pollIntervalSeconds
         // Preserve server deadlines across restarts, even when Retry-After
         // exceeds the fallback retry policy.
@@ -468,6 +478,7 @@ final class AppState {
                 self.monitoringDate = Date()
                 self.updateActiveUsageNotice()
                 self.notifyCoverageIfNeeded()
+                self.notifyLimitResetsIfNeeded()
                 try? await Task.sleep(for: .seconds(5))
             }
         }
@@ -545,7 +556,126 @@ final class AppState {
             profilesList.map { ($0.id, $0.plan) },
             uniquingKeysWith: { first, _ in first }
         )
-        paceModel = PaceModel(history: usageHistory, plans: plans)
+        paceModel = PaceModel(history: usageHistory, plans: plans, now: Date())
+        detectUsedLimitResets()
+    }
+
+    /// Busca en el historial qué cuentas ya han usado su restablecimiento
+    /// gratuito. Se llama con cada lectura nueva.
+    private func detectUsedLimitResets(now: Date = Date()) {
+        guard let offer = LimitResetOffer.current(at: now) else {
+            if !limitResetDetectedAt.isEmpty { limitResetDetectedAt = [:] }
+            return
+        }
+        for account in usageHistory.samplesByAccount.keys {
+            guard let usedAt = usageHistory.weeklyResetUsed(by: account, since: offer.startsAt),
+                  limitResetDetectedAt[account] != usedAt else { continue }
+            limitResetDetectedAt[account] = usedAt
+            Diagnostics.usage.notice(
+                "\(Diagnostics.tag(account), privacy: .public) ha usado su restablecimiento gratuito"
+            )
+        }
+    }
+
+    /// Qué se sabe del restablecimiento gratuito de una cuenta.
+    func limitResetStatus(for profile: AccountProfile) -> LimitResetStatus {
+        LimitResetStatus.of(
+            profile,
+            resets: usageByAccount[profile.id]?.limitResets,
+            detectedAt: limitResetDetectedAt[profile.id],
+            marks: limitResetMarks,
+            now: max(monitoringDate, Date())
+        )
+    }
+
+    /// El usuario dice a mano si la cuenta ya ha usado su restablecimiento:
+    /// el historial no lo ve si la app estaba cerrada o la cuenta casi nueva.
+    func setLimitResetUsed(_ used: Bool, for profileID: String) {
+        limitResetMarks.mark(profileID, used: used, now: Date())
+        preferences.limitResetMarks = limitResetMarks
+    }
+
+    /// Qué conviene hacer con el restablecimiento pendiente de una cuenta, o
+    /// `nil` si no tiene ninguno o no se conoce su uso.
+    func limitResetAdvice(for profile: AccountProfile) -> PendingLimitReset.Advice? {
+        guard let pending = limitResetStatus(for: profile).pending,
+              let usage = usageByAccount[profile.id]?.scaledToPersonalCaps(
+                  fiveHourCap: profile.sharedFiveHourCap, weeklyCap: profile.sharedWeeklyCap
+              ) else { return nil }
+        let now = max(monitoringDate, Date())
+        // Su semana ya se ha reiniciado y aún no se ha vuelto a leer.
+        if let reset = usage.sevenDay?.resetsAt, reset <= now { return nil }
+        return pending.advice(for: usage, weeklyThreshold: weeklyTriggerThreshold, now: now)
+    }
+
+    /// Cuentas con un restablecimiento gratuito pendiente, que pueden volver
+    /// a tener cupo en cuanto el usuario lo use.
+    private var resettableAccounts: Set<String> {
+        Set(profilesList.filter { limitResetStatus(for: $0).pending != nil }.map(\.id))
+    }
+
+    /// Avisa de los restablecimientos gratuitos por usar: SwitchBar no puede
+    /// usarlos por el usuario. Ver `LimitResetReminder`.
+    private func notifyLimitResetsIfNeeded(now: Date = Date()) {
+        guard LimitResetOffer.current(at: now) != nil
+                || usageByAccount.values.contains(where: { $0.limitResets?.eligible == true })
+        else { return }
+        var useNow: [LimitResetReminder.Candidate] = []
+        var later: [LimitResetReminder.Candidate] = []
+        for profile in profilesList {
+            guard let pending = limitResetStatus(for: profile).pending else { continue }
+            let candidate = LimitResetReminder.Candidate(
+                id: profile.id, pending: pending,
+                readAt: usageByAccount[profile.id]?.fetchedAt ?? .distantPast
+            )
+            // La última noche, sin saber su uso, también se avisa.
+            let advice = limitResetAdvice(for: profile)
+            if advice == .useNow || (advice == nil && now >= pending.plannedAt) {
+                useNow.append(candidate)
+            } else {
+                later.append(candidate)
+            }
+        }
+        var notices = preferences.limitResetNotices
+        let due = limitResetReminder.due(
+            useNow, notifiedAt: notices.mapValues { Date(timeIntervalSince1970: $0) }, now: now
+        )
+        let tonight = limitResetReminder.dueTonight(
+            later, notifiedAt: notices[Self.lastDayNotice].map { Date(timeIntervalSince1970: $0) }, now: now
+        )
+        guard !due.isEmpty || !tonight.isEmpty else { return }
+        for account in due { notices[account.id] = now.timeIntervalSince1970 }
+        if !tonight.isEmpty { notices[Self.lastDayNotice] = now.timeIntervalSince1970 }
+        preferences.limitResetNotices = notices
+        if let (names, until) = describe(due) {
+            Notifier.notify(
+                title: due.count == 1
+                    ? L10n.tr("limit_resets.offer.notice.title.one")
+                    : L10n.tr("limit_resets.offer.notice.title.many", due.count),
+                body: L10n.tr("limit_resets.offer.notice.body", names, until)
+            )
+        }
+        if let (names, until) = describe(tonight) {
+            Notifier.notify(
+                title: tonight.count == 1
+                    ? L10n.tr("limit_resets.offer.notice.tonight.title.one")
+                    : L10n.tr("limit_resets.offer.notice.tonight.title.many", tonight.count),
+                body: L10n.tr("limit_resets.offer.notice.tonight.body", names, until)
+            )
+        }
+    }
+
+    /// Clave del aviso de la última mañana entre los que ya se han dado.
+    private static let lastDayNotice = "last-day"
+
+    /// Las cuentas de un aviso y hasta cuándo se puede usar, o `nil` sin
+    /// ninguna.
+    private func describe(_ accounts: [LimitResetReminder.Candidate]) -> (names: String, until: String)? {
+        guard let endsAt = accounts.map(\.pending.endsAt).min() else { return nil }
+        let names = profilesList.filter { profile in accounts.contains { $0.id == profile.id } }
+            .map(LimitResetText.accountName)
+            .formatted(.list(type: .and).locale(L10n.locale))
+        return (names, LimitResetText.dayAndTime(endsAt))
     }
 
     private var activeCurrentPace: PaceEstimate? {
@@ -949,6 +1079,7 @@ final class AppState {
             activeInterval: activeUsageInterval,
             inactiveInterval: inactiveRefreshInterval,
             prioritized: pendingInitialUsageAccounts,
+            resettable: resettableAccounts,
             now: now
         ) else {
             updateActiveUsageNotice()
@@ -1184,6 +1315,7 @@ final class AppState {
                     accessToken: creds.accessToken
                 )
                 storeFetchedUsage(usage, for: profile)
+                await refreshSubscriptionIfNeeded(profile, accessToken: creds.accessToken)
                 return .updated
             } catch AnthropicAPIError.httpError(401) {
                 // El servidor rechazó un token que parecía vigente: renovar la
@@ -1198,6 +1330,7 @@ final class AppState {
                         accessToken: renewed.accessToken
                     )
                     storeFetchedUsage(usage, for: profile)
+                    await refreshSubscriptionIfNeeded(profile, accessToken: renewed.accessToken)
                     return .updated
                 case .failure(let outcome):
                     return outcome
@@ -1215,6 +1348,28 @@ final class AppState {
             return .failed(.server(code))
         } catch {
             return .failed(.connection(describe(error)))
+        }
+    }
+
+    /// Lee el estado y el alta de la suscripción de la cuenta, cada doce
+    /// horas, con el token que acaba de servir para el uso: no renueva
+    /// ninguna sesión ni ocupa turno de sondeo. Un fallo solo se anota; se
+    /// reintenta pasada una hora.
+    private func refreshSubscriptionIfNeeded(
+        _ profile: AccountProfile,
+        accessToken: String
+    ) async {
+        let subscriptions = SubscriptionsModel.shared
+        guard subscriptions.needsClaudeRefresh(profile.id) else { return }
+        subscriptions.noteClaudeAttempt(profile.id)
+        do {
+            if let info = try await api.fetchSubscription(accessToken: accessToken) {
+                subscriptions.record(info, for: profile.id)
+            }
+        } catch {
+            Diagnostics.subscriptions.log(
+                "\(Diagnostics.tag(profile.id), privacy: .public) perfil: fallo \(String(describing: error), privacy: .public)"
+            )
         }
     }
 
@@ -1567,9 +1722,15 @@ final class AppState {
     ///
     /// Para la política, el uso de las cuentas compartidas se reescala a su
     /// tope personal: así el cambio salta antes y deja margen a la otra persona.
+    ///
+    /// Una cuenta cuya suscripción ya ha terminado no aparece: no tiene cupo
+    /// que ofrecer. La activa se conserva siempre, para poder salir de ella.
     private func autoSwitchStates(context: PaceContext? = nil) -> [AccountUsageState] {
         let context = context ?? paceContext()
-        return profilesList.map { profile in
+        let subscriptions = SubscriptionsModel.shared
+        return profilesList.filter { profile in
+            profile.id == activeProfileID || !subscriptions.hasEnded(profile)
+        }.map { profile in
             let isActive = profile.id == activeProfileID
             // Con un tope personal, cada punto real es más de un punto propio.
             let fiveHourScale = 100 / (profile.sharedFiveHourCap ?? 100)
@@ -1596,7 +1757,15 @@ final class AppState {
                 ).map { $0 * weeklyScale / fiveHourScale },
                 weeklyPace: fiveHourLimitRemoved
                     ? context.expectedWeeklyPace(for: profile.id, plan: profile.plan).map { $0 * weeklyScale }
-                    : nil
+                    : nil,
+                usualFiveHourPace: fiveHourLimitRemoved
+                    ? nil
+                    : context.usualPace(for: profile.id, plan: profile.plan).map { $0 * fiveHourScale },
+                usualWeeklyPace: fiveHourLimitRemoved
+                    ? context.usualWeeklyPace(for: profile.id, plan: profile.plan).map { $0 * weeklyScale }
+                    : nil,
+                leftByPace: leftByPaceUntil[profile.id].map { $0 > Date() } ?? false,
+                pendingReset: limitResetStatus(for: profile).pending
             )
         }
     }
@@ -1801,6 +1970,9 @@ final class AppState {
             let pct = targetUsage?.fiveHour.map { Int($0.utilization) } ?? 0
             body = L10n.tr("auto_switch.changed.body", triggerDescription, pct)
         }
+        if !policy.reachedThreshold(activeState) {
+            leftByPaceUntil[active] = activeState.usage?.fiveHour?.resetsAt
+        }
         await switchAutomatically(to: target, body: body)
     }
 
@@ -1841,7 +2013,14 @@ final class AppState {
         let f = RelativeDateTimeFormatter()
         f.locale = L10n.locale
         func relative(_ date: Date) -> String { f.localizedString(for: date, relativeTo: now) }
-        switch policy.urgency(target, now: now) {
+        let urgency = policy.urgency(target, now: now)
+        // Lo que adelanta su plazo es el restablecimiento gratuito pendiente.
+        if urgency == .weekAtRisk || urgency == .reserve,
+           let expiry = policy.weeklyExpiry(target, now: now),
+           expiry != target.usage?.sevenDay?.resetsAt {
+            return L10n.tr("auto_switch.pending_reset.body", relative(expiry))
+        }
+        switch urgency {
         case .renewable:
             return L10n.tr("auto_switch.unopened_window.body")
         case .open:
@@ -2004,12 +2183,19 @@ final class AppState {
         lastNoCandidateNotice = (reason, Date())
         switch reason {
         case .allAtLimit:
+            // Usar un restablecimiento pendiente es la única forma de seguir
+            // sin esperar.
+            let resettable = profilesList
+                .filter { limitResetStatus(for: $0).pending != nil }
+                .map(LimitResetText.accountName)
             Notifier.notify(
                 title: L10n.tr("auto_switch.no_available.title"),
-                body: L10n.tr(
-                    "auto_switch.no_available.body",
-                    nextResetText(states: states)
-                )
+                body: resettable.isEmpty
+                    ? L10n.tr("auto_switch.no_available.body", nextResetText(states: states))
+                    : L10n.tr(
+                        "auto_switch.no_available.body.resets",
+                        resettable.formatted(.list(type: .and).locale(L10n.locale))
+                    )
             )
         case .unverified:
             Notifier.notify(
@@ -2080,15 +2266,18 @@ final class AppState {
 
     // MARK: Acciones del usuario
 
-    func switchTo(_ profileID: String) {
-        guard !isSwitchingAccount else { return }
+    /// Devuelve la tarea del cambio, para quien necesite esperar su
+    /// resultado (la API local), o `nil` si ya había otro en marcha.
+    @discardableResult
+    func switchTo(_ profileID: String) -> Task<Result<AccountIdentity, Error>, Never>? {
+        guard !isSwitchingAccount else { return nil }
         isSwitchingAccount = true
         let previous = activeProfileID
         let engine = self.engine
         lastError = nil
         infoMessage = nil
         lastSwitchByApp = profileID
-        Task {
+        return Task {
             defer { isSwitchingAccount = false }
             await waitForPendingRenewals()
             let result: Result<(AccountIdentity, Bool), Error> = await offMain {
@@ -2142,6 +2331,7 @@ final class AppState {
                     describe(error)
                 )
             }
+            return result.map(\.0)
         }
     }
 
@@ -2171,14 +2361,16 @@ final class AppState {
         }
     }
 
-    func undo() {
-        guard !isSwitchingAccount else { return }
+    /// Como `switchTo`: devuelve la tarea, o `nil` si había un cambio en marcha.
+    @discardableResult
+    func undo() -> Task<Result<AccountIdentity, Error>, Never>? {
+        guard !isSwitchingAccount else { return nil }
         isSwitchingAccount = true
         let previous = activeProfileID
         let engine = self.engine
         lastError = nil
         infoMessage = nil
-        Task {
+        return Task {
             defer { isSwitchingAccount = false }
             await waitForPendingRenewals()
             let result: Result<AccountIdentity, Error> = await offMain {
@@ -2202,7 +2394,14 @@ final class AppState {
             case .failure(let error):
                 lastError = L10n.tr("state.undo_failed", describe(error))
             }
+            return result
         }
+    }
+
+    /// Perfil al que volvería «Deshacer», o `nil` si no hay nada que deshacer.
+    var undoTargetID: String? {
+        guard canUndo, let key = engine.undoTargetKey else { return nil }
+        return ProfileID.currentKey(for: key, profiles: profilesList)
     }
 
     // MARK: Alta mediante el login oficial de Claude Code
@@ -2518,25 +2717,35 @@ final class AppState {
     }
 
     func setSharedCaps(fiveHour: Double?, weekly: Double?, for profileID: String) {
-        let profiles = self.profiles
         Task {
-            let result = await offMain {
-                Result {
-                    try profiles.setSharedCaps(
-                        fiveHour: fiveHour,
-                        weekly: weekly,
-                        for: profileID
-                    )
-                }
-            }
-            await reloadLocalState()
-            if case .failure(let error) = result {
-                lastError = L10n.tr(
-                    "state.shared_caps_failed",
-                    describe(error)
+            await applySharedCaps(fiveHour: fiveHour, weekly: weekly, for: profileID)
+        }
+    }
+
+    /// Lo mismo que `setSharedCaps`, esperando a que quede guardado y
+    /// releído: la API local contesta con cómo quedan. `false` si no se
+    /// pudo guardar, con el motivo en el panel.
+    @discardableResult
+    func applySharedCaps(fiveHour: Double?, weekly: Double?, for profileID: String) async -> Bool {
+        let profiles = self.profiles
+        let result = await offMain {
+            Result {
+                try profiles.setSharedCaps(
+                    fiveHour: fiveHour,
+                    weekly: weekly,
+                    for: profileID
                 )
             }
         }
+        await reloadLocalState()
+        if case .failure(let error) = result {
+            lastError = L10n.tr(
+                "state.shared_caps_failed",
+                describe(error)
+            )
+            return false
+        }
+        return true
     }
 
     func removeProfile(_ profileID: String) {

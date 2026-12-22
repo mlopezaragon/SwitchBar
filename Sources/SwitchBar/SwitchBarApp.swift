@@ -29,9 +29,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = AppUpdater.controller
         TokenUsageModel.shared.start()
         CodexModel.shared.start()
+        SubscriptionsModel.shared.start()
+        LocalAPIController.shared.start()
         if AppState.shared.profilesList.isEmpty {
             DetailWindowController.shared.show()
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        LocalAPIController.shared.stop()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

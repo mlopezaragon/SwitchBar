@@ -39,7 +39,9 @@ when a usage window fills up.
   week, measured at its own weekly pace. It never picks an account at a
   threshold or at its personal cap to work on, and when no account has room
   it leaves active the one that recovers first, so Claude Code resumes as
-  soon as possible. In autonomous mode (on by default) it keeps the right
+  soon as possible. While Anthropic offers a free reset, an account that has
+  not used it yet is spent before the night it is best used, and SwitchBar
+  tells you when to use it. In autonomous mode (on by default) it keeps the right
   account active on its own, without waiting for a limit. The panel marks the
   next account.
 - Usage pace (on by default): SwitchBar measures how fast each account is
@@ -66,6 +68,15 @@ when a usage window fills up.
   OpenAI API-equivalent cost in the usage window. Read from what Codex
   records locally after each reply; SwitchBar doesn't use your Codex session
   or switch Codex accounts. Can be turned off in Settings.
+- Subscriptions: when each account renews, how long you have to cancel
+  without paying for the next period, and what you spend and save per
+  month, so you can cancel accounts for a while (a trip, a quiet month) and
+  bring them back. Anthropic doesn't report Claude's billing day, so it is
+  estimated from when each subscription started until you confirm it; the
+  ChatGPT date is exact if you turn on its check, which asks OpenAI with
+  your Codex session. A notice 3 days before each renewal, and automatic
+  switching stops counting on an account once you mark it cancelled and
+  its paid period ends.
 - Localized in 10 languages. No telemetry of any kind.
 
 ## Requirements

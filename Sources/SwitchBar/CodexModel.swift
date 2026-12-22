@@ -2,8 +2,9 @@ import Foundation
 import SwitchBarCore
 
 /// Límites de Codex para el panel. Se leen del disco (el final de la última
-/// transcripción, unos KB) cada minuto y al abrir el panel; nunca se pregunta
-/// a OpenAI ni se usan los tokens de Codex.
+/// transcripción, unos KB) cada minuto y al abrir el panel; para esto nunca
+/// se pregunta a OpenAI ni se usan los tokens de Codex. La renovación de la
+/// suscripción, opcional, la pide `SubscriptionsModel`.
 @MainActor
 @Observable
 final class CodexModel {

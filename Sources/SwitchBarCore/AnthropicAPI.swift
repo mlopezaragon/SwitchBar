@@ -228,6 +228,20 @@ public final class AnthropicAPI: Sendable {
     /// identificador o el correo se informa como respuesta ilegible: sin
     /// ellos no se puede crear un perfil.
     public func fetchProfile(accessToken: String) async throws -> AccountIdentity {
+        try Self.identity(fromProfile: try await profileData(accessToken: accessToken))
+    }
+
+    /// Estado y alta de la suscripción de la organización de la sesión, del
+    /// mismo endpoint de perfil. `nil` si la respuesta no los trae (Anthropic
+    /// no da la fecha del próximo cobro: ver `SubscriptionResolver`).
+    public func fetchSubscription(accessToken: String) async throws -> ClaudeSubscriptionInfo? {
+        ClaudeSubscriptionInfo.parse(
+            profile: try await profileData(accessToken: accessToken),
+            fetchedAt: Date()
+        )
+    }
+
+    private func profileData(accessToken: String) async throws -> Data {
         var request = URLRequest(url: Self.profileEndpoint)
         request.httpMethod = "GET"
         request.setValue(
@@ -243,7 +257,7 @@ public final class AnthropicAPI: Sendable {
         }
         switch http.statusCode {
         case 200:
-            return try Self.identity(fromProfile: data)
+            return data
         case 401, 403:
             throw AnthropicAPIError.invalidGrant
         case 429:
@@ -310,6 +324,10 @@ public final class AnthropicAPI: Sendable {
         if let seat = string(account, ["seat_tier", "seatTier"])
             ?? string(organization, ["seat_tier", "seatTier"]) {
             block["seatTier"] = seat
+        }
+        // Claude Code también la guarda: con ella se estima la renovación.
+        if let created = string(organization, ["subscription_created_at", "subscriptionCreatedAt"]) {
+            block["subscriptionCreatedAt"] = created
         }
         let json = try JSONSerialization.data(
             withJSONObject: block,

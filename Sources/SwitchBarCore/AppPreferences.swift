@@ -20,9 +20,14 @@ public final class AppPreferences: @unchecked Sendable {
         static let anticipateExpiringQuota = "anticipateExpiringQuota"
         static let switchByPace = "switchByPace"
         static let includeCodex = "includeCodex"
+        static let renewalNotices = "renewalNotices"
+        static let chatGPTSubscriptionLookup = "chatGPTSubscriptionLookup"
         static let manuallyChosenProfileID = "manuallyChosenProfileID"
         static let manuallyChosenAt = "manuallyChosenAt"
         static let leftByUserUntil = "leftByUserUntilByProfile"
+        static let limitResetMarkedUsed = "limitResetMarkedUsedByProfile"
+        static let limitResetMarkedPending = "limitResetMarkedPendingByProfile"
+        static let limitResetNotices = "limitResetNoticesByKey"
         static let pollIntervalSeconds = "pollIntervalSeconds"
         static let lastObservedAccountUuid = "lastObservedAccountUuid"
         static let usageRateLimitedUntilByAccount =
@@ -117,6 +122,21 @@ public final class AppPreferences: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Key.includeCodex) }
     }
 
+    /// Avisar unos días antes de que se renueve una suscripción, a tiempo de
+    /// cancelarla. Activado por omisión.
+    public var renewalNotices: Bool {
+        get { defaults.object(forKey: Key.renewalNotices) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.renewalNotices) }
+    }
+
+    /// Preguntar a OpenAI, con la sesión de Codex de este Mac, cuándo se
+    /// renueva la suscripción de ChatGPT. Desactivado por omisión: es la
+    /// única petición de SwitchBar a OpenAI y el usuario decide si la quiere.
+    public var chatGPTSubscriptionLookup: Bool {
+        get { defaults.object(forKey: Key.chatGPTSubscriptionLookup) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: Key.chatGPTSubscriptionLookup) }
+    }
+
     /// Perfil que el usuario eligió a mano (clic, deshacer o `/login`). El
     /// cambio automático solo lo abandona al llegar a un límite o, en modo
     /// autónomo, pasado `AutoSwitchPolicy.manualChoiceHold` desde
@@ -156,6 +176,31 @@ public final class AppPreferences: @unchecked Sendable {
     public var leftByUserTimestamps: [String: TimeInterval] {
         get { timestamps(forKey: Key.leftByUserUntil) }
         set { defaults.set(newValue, forKey: Key.leftByUserUntil) }
+    }
+
+    /// Lo que el usuario ha dicho a mano del restablecimiento gratuito de
+    /// cada cuenta: ya usado o aún pendiente, y cuándo lo dijo.
+    public var limitResetMarks: LimitResetMarks {
+        get {
+            func dates(_ key: String) -> [String: Date] {
+                timestamps(forKey: key).mapValues { Date(timeIntervalSince1970: $0) }
+            }
+            return LimitResetMarks(
+                usedAt: dates(Key.limitResetMarkedUsed),
+                pendingAt: dates(Key.limitResetMarkedPending)
+            )
+        }
+        set {
+            defaults.set(newValue.usedAt.mapValues(\.timeIntervalSince1970), forKey: Key.limitResetMarkedUsed)
+            defaults.set(newValue.pendingAt.mapValues(\.timeIntervalSince1970), forKey: Key.limitResetMarkedPending)
+        }
+    }
+
+    /// Cuándo se avisó por última vez de cada restablecimiento gratuito por
+    /// usar, para que un reinicio de la app no repita el aviso.
+    public var limitResetNotices: [String: TimeInterval] {
+        get { timestamps(forKey: Key.limitResetNotices) }
+        set { defaults.set(newValue, forKey: Key.limitResetNotices) }
     }
 
     public var pollIntervalSeconds: Double {

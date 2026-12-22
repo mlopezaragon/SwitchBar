@@ -50,7 +50,8 @@ enum AppActivation {
         // El aviso llega antes de que la ventana se oculte: se comprueba en
         // la siguiente vuelta del bucle.
         DispatchQueue.main.async {
-            if !DetailWindowController.shared.isVisible && !UsageWindowController.shared.isVisible {
+            if !DetailWindowController.shared.isVisible && !UsageWindowController.shared.isVisible
+                && !SubscriptionsWindowController.shared.isVisible {
                 NSApp.setActivationPolicy(.accessory)
             }
         }

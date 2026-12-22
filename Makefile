@@ -3,7 +3,7 @@
 APP = SwitchBar.app
 INSTALLED = /Applications/$(APP)
 
-VERSION = 1.8.3
+VERSION = 1.10.0
 
 .PHONY: build test app install run stop clean dmg notarize stats
 

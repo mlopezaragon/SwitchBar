@@ -8,6 +8,10 @@ public struct UsagePollingSchedule: Sendable {
     /// su reinicio. Aun así se mira de vez en cuando, por si Anthropic lo
     /// adelanta (los reinicios de límite que concede a algunas cuentas).
     public static let saturatedRecheckInterval: TimeInterval = 3_600
+    /// Con un restablecimiento gratuito sin usar, una cuenta agotada puede
+    /// volver a tener cupo en cualquier momento: se mira más a menudo, para
+    /// contar con ella minutos después de que el usuario lo use.
+    public static let resettableRecheckInterval: TimeInterval = 600
     public private(set) var lastAttemptByAccount: [String: Date] = [:]
     public private(set) var budget = UsageRequestBudget()
     private var lastAccount: String?
@@ -91,7 +95,8 @@ public struct UsagePollingSchedule: Sendable {
     public func nextAccount(
         accounts: [String], active: String?, snapshots: [String: UsageSnapshot],
         blocked: Set<String>, activeInterval: TimeInterval,
-        inactiveInterval: TimeInterval, prioritized: Set<String> = [], now: Date
+        inactiveInterval: TimeInterval, prioritized: Set<String> = [],
+        resettable: Set<String> = [], now: Date
     ) -> String? {
         guard canStart(now: now) else { return nil }
         func lastCheck(_ account: String) -> Date {
@@ -112,8 +117,10 @@ public struct UsagePollingSchedule: Sendable {
             if account == active { return elapsed >= activeInterval }
             guard elapsed >= inactiveInterval else { return false }
             // Agotada y en reposo: su uso no puede cambiar hasta el reinicio.
+            // Salvo que el usuario la restablezca.
             return Self.saturatedUntil(snapshots[account], now: now) == nil
-                || elapsed >= Self.saturatedRecheckInterval
+                || elapsed >= (resettable.contains(account)
+                    ? Self.resettableRecheckInterval : Self.saturatedRecheckInterval)
         }
         let due = accounts.filter(isDue)
         func isUrgent(_ account: String) -> Bool {

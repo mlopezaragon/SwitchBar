@@ -27,6 +27,13 @@ public enum Diagnostics {
         category: "account"
     )
 
+    /// Lecturas de las suscripciones (estado, alta, renovación). Sin importes
+    /// ni correos.
+    public static let subscriptions = Logger(
+        subsystem: "com.mlopara.ClaudeSwitch",
+        category: "subscriptions"
+    )
+
     /// Identificador corto y no reversible a un correo, apto para el registro.
     /// Con organización añade su principio: la misma cuenta puede estar en
     /// una personal y en la de un equipo.

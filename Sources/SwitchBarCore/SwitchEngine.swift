@@ -312,6 +312,15 @@ public final class SwitchEngine: @unchecked Sendable {
         return (defaults.array(forKey: Self.lastSwitchKey) as? [String])?.count == 2
     }
 
+    /// Perfil del que venía el último cambio: al que vuelve
+    /// `undoLastSwitch()`. Puede ser una clave anterior a la 1.0.4, que
+    /// `ProfileID.currentKey` traduce. Sin el cerrojo: solo lee una
+    /// preferencia, y así no espera a que termine un cambio en curso.
+    public var undoTargetKey: String? {
+        guard let pair = defaults.array(forKey: Self.lastSwitchKey) as? [String], pair.count == 2 else { return nil }
+        return pair[0]
+    }
+
     @discardableResult
     public func undoLastSwitch() throws -> AccountIdentity {
         operationLock.lock(); defer { operationLock.unlock() }

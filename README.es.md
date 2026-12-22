@@ -34,7 +34,10 @@ política automática.
   todas. Una Ultra verificada solo la limita su semana, medida a su
   propio ritmo semanal. Nunca elige para trabajar una cuenta que esté en un
   umbral o en su tope personal, y si ninguna tiene margen deja activa la que
-  antes se recupera, para que Claude Code siga cuanto antes. En modo autónomo
+  antes se recupera, para que Claude Code siga cuanto antes. Mientras
+  Anthropic regala un restablecimiento, una cuenta que aún no lo ha usado se
+  gasta antes de la noche en que conviene usarlo, y SwitchBar avisa de cuándo
+  hacerlo. En modo autónomo
   (activado por omisión) mantiene activa la cuenta adecuada por sí sola, sin
   esperar a un límite. El panel marca la siguiente cuenta.
 - Ritmo de uso (activado por omisión): SwitchBar mide a qué ritmo se gasta
@@ -63,6 +66,15 @@ política automática.
   consumo. Se lee de lo que Codex anota en local tras cada respuesta;
   SwitchBar no usa tu sesión de Codex ni cambia de cuenta en él. Se puede
   desactivar en Ajustes.
+- Suscripciones: cuándo se renueva cada cuenta, hasta cuándo puedes
+  cancelarla sin pagar el periodo siguiente y cuánto gastas y ahorras al
+  mes, para dar de baja cuentas una temporada (un viaje, un mes flojo) y
+  recuperarlas después. Anthropic no informa del día de cobro de Claude,
+  así que se estima con el alta de cada suscripción hasta que lo
+  confirmes; el de ChatGPT es exacto si activas su consulta, que pregunta a
+  OpenAI con tu sesión de Codex. Aviso 3 días antes de cada renovación, y
+  el cambio automático deja de contar con una cuenta cuando la marcas como
+  cancelada y termina su periodo pagado.
 - Localizada en 10 idiomas. Sin telemetría de ningún tipo.
 
 ## Requisitos

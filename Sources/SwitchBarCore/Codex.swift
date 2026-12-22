@@ -3,8 +3,10 @@ import Foundation
 
 /// Codex, el agente de programación de OpenAI (CLI y app de escritorio).
 ///
-/// SwitchBar no cambia de cuenta de Codex ni habla con OpenAI: lee lo que
-/// Codex deja en `~/.codex` (o en `CODEX_HOME`). Cada respuesta del modelo
+/// SwitchBar no cambia de cuenta de Codex: lee lo que Codex deja en
+/// `~/.codex` (o en `CODEX_HOME`). Solo habla con OpenAI para la fecha de
+/// renovación de la suscripción, si el usuario lo activa (ver
+/// `ChatGPTSubscriptionAPI`). Cada respuesta del modelo
 /// escribe en la transcripción del hilo un evento `token_count` con lo que
 /// gastó y con el estado de los límites de la cuenta, de modo que los datos
 /// son tan recientes como el último uso de Codex en este Mac.
@@ -322,8 +324,10 @@ public struct CodexAccount: Sendable, Equatable {
     }
 
     /// Lee `auth.json`. Solo se interpretan los datos públicos del
-    /// `id_token` (correo, cuenta y plan); los tokens no se guardan ni se
-    /// usan. `nil` si Codex no tiene sesión con ChatGPT (p. ej. clave de API).
+    /// `id_token` (correo, cuenta y plan); los tokens no se guardan. El de
+    /// acceso solo lo usa `CodexSession`, si el usuario activa la consulta
+    /// de la renovación. `nil` si Codex no tiene sesión con ChatGPT (p. ej.
+    /// clave de API).
     public static func current(home: URL = CodexUsage.defaultHome) -> CodexAccount? {
         guard let data = try? Data(contentsOf: home.appendingPathComponent("auth.json")),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

@@ -69,7 +69,8 @@ public enum UsagePace {
             guard older.at >= horizon, let delta = fiveHourDelta(from: older, to: newer) else {
                 break
             }
-            points += delta
+            // Una promoción que empieza o acaba dentro de la media hora.
+            points += delta * UsagePromotion.scale(from: newer.at, to: now)
             earliest = older
         }
         let span = last.at.timeIntervalSince(earliest.at)
@@ -84,18 +85,22 @@ public enum UsagePace {
     }
 
     /// Ritmo habitual de una cuenta: solo los tramos en que se estaba usando.
-    public static func typical(_ samples: [UsageSample]) -> TypicalPace? {
-        typical(pooling: [samples])
+    ///
+    /// Va en puntos de `now` o, sin él, de la última lectura: lo medido cuando
+    /// el uso contaba distinto se convierte (ver `UsagePromotion`).
+    public static func typical(_ samples: [UsageSample], now: Date? = nil) -> TypicalPace? {
+        typical(pooling: [samples], now: now)
     }
 
     /// Ritmo habitual de varias cuentas juntas, por ejemplo las de un plan.
-    public static func typical(pooling accounts: [[UsageSample]]) -> TypicalPace? {
+    public static func typical(pooling accounts: [[UsageSample]], now: Date? = nil) -> TypicalPace? {
+        let now = now ?? lastReading(accounts)
         var points = 0.0
         var measured: TimeInterval = 0
         var weeklyPoints = 0.0
         var weeklyBase = 0.0
         for samples in accounts {
-            for run in runs(samples) {
+            for run in runs(samples, now: now) {
                 points += run.points
                 measured += run.duration
                 weeklyPoints += run.weeklyPoints
@@ -112,17 +117,22 @@ public enum UsagePace {
 
     /// Puntos de la semana general por hora de uso en las lecturas sin
     /// ventana de 5 h (Ultra verificada), o `nil` sin medida suficiente.
-    public static func typicalWeekly(pooling accounts: [[UsageSample]]) -> Double? {
+    public static func typicalWeekly(pooling accounts: [[UsageSample]], now: Date? = nil) -> Double? {
+        let now = now ?? lastReading(accounts)
         var points = 0.0
         var measured: TimeInterval = 0
         for samples in accounts {
-            for run in weeklyRuns(samples) {
+            for run in weeklyRuns(samples, now: now) {
                 points += run.points
                 measured += run.duration
             }
         }
         guard measured >= minimumTypicalMeasure, points > 0 else { return nil }
         return points / measured * 3_600
+    }
+
+    static func lastReading(_ accounts: [[UsageSample]]) -> Date? {
+        accounts.compactMap { $0.last?.at }.max()
     }
 
     struct Run: Equatable {
@@ -137,8 +147,8 @@ public enum UsagePace {
     /// Tramos de uso: lecturas seguidas dentro de una misma ventana, con
     /// consumo y sin pausas largas. Las pausas cortas cuentan como parte del
     /// trabajo; la final no.
-    static func runs(_ samples: [UsageSample]) -> [Run] {
-        runs(samples, idleBreak: idleBreak) { older, newer in
+    static func runs(_ samples: [UsageSample], now: Date? = nil) -> [Run] {
+        runs(samples, idleBreak: idleBreak, now: now) { older, newer in
             fiveHourDelta(from: older, to: newer).map { delta in
                 (delta, weeklyDelta(from: older, to: newer))
             }
@@ -147,8 +157,8 @@ public enum UsagePace {
 
     /// Tramos de uso de una cuenta sin ventana de 5 h, medidos con su semana
     /// general: es lo único que dice cuánto se gasta.
-    static func weeklyRuns(_ samples: [UsageSample]) -> [Run] {
-        runs(samples, idleBreak: weeklyIdleBreak) { older, newer in
+    static func weeklyRuns(_ samples: [UsageSample], now: Date? = nil) -> [Run] {
+        runs(samples, idleBreak: weeklyIdleBreak, now: now) { older, newer in
             guard older.fiveHour == nil, newer.fiveHour == nil else { return nil }
             return weeklyDelta(from: older, to: newer).map { ($0, $0) }
         }
@@ -159,6 +169,7 @@ public enum UsagePace {
     private static func runs(
         _ samples: [UsageSample],
         idleBreak: TimeInterval,
+        now: Date?,
         delta: (UsageSample, UsageSample) -> (points: Double, weekly: Double?)?
     ) -> [Run] {
         var result: [Run] = []
@@ -183,12 +194,13 @@ public enum UsagePace {
                 if idle > idleBreak { close() }
                 continue
             }
-            current.points += step.points
+            let scale = now.map { UsagePromotion.scale(from: newer.at, to: $0) } ?? 1
+            current.points += step.points * scale
             current.duration += idle + gap
             idle = 0
             if let weekly = step.weekly {
-                current.weeklyPoints += weekly
-                current.weeklyBase += step.points
+                current.weeklyPoints += weekly * scale
+                current.weeklyBase += step.points * scale
             }
         }
         close()
@@ -252,25 +264,26 @@ public struct PaceModel: Sendable, Equatable {
 
     /// `plans` asigna a cada cuenta su plan; las que no lo tienen solo
     /// cuentan para sí mismas.
-    public init(history: UsageHistory, plans: [String: AccountPlan?]) {
+    public init(history: UsageHistory, plans: [String: AccountPlan?], now: Date? = nil) {
+        let now = now ?? UsagePace.lastReading(Array(history.samplesByAccount.values))
         var byAccount: [String: TypicalPace] = [:]
         var weeklyByAccount: [String: Double] = [:]
         var samplesByPlan: [AccountPlan: [[UsageSample]]] = [:]
         for (account, plan) in plans {
             let samples = history.samples(for: account)
-            if let typical = UsagePace.typical(samples) {
+            if let typical = UsagePace.typical(samples, now: now) {
                 byAccount[account] = typical
             }
-            if let weekly = UsagePace.typicalWeekly(pooling: [samples]) {
+            if let weekly = UsagePace.typicalWeekly(pooling: [samples], now: now) {
                 weeklyByAccount[account] = weekly
             }
             if let plan { samplesByPlan[plan, default: []].append(samples) }
         }
         self.init(
             byAccount: byAccount,
-            byPlan: samplesByPlan.compactMapValues { UsagePace.typical(pooling: $0) },
+            byPlan: samplesByPlan.compactMapValues { UsagePace.typical(pooling: $0, now: now) },
             weeklyByAccount: weeklyByAccount,
-            weeklyByPlan: samplesByPlan.compactMapValues { UsagePace.typicalWeekly(pooling: $0) }
+            weeklyByPlan: samplesByPlan.compactMapValues { UsagePace.typicalWeekly(pooling: $0, now: now) }
         )
     }
 
@@ -368,5 +381,16 @@ public struct PaceContext: Sendable, Equatable {
     /// ventana de 5 h, o `nil` si no hay ninguna medida con la que estimarlo.
     public func expectedWeeklyPace(for account: String, plan: AccountPlan?) -> Double? {
         model.weeklyPace(for: account, plan: plan).map { $0 * intensity }
+    }
+
+    /// Ritmo habitual de la cuenta, sin escalarlo por lo que se trabaja
+    /// ahora: no depende de la última media hora ni de qué cuenta esté activa.
+    public func usualPace(for account: String, plan: AccountPlan?) -> Double? {
+        model.typical(for: account, plan: plan)?.pointsPerHour
+    }
+
+    /// Lo mismo, en puntos de la semana general, sin ventana de 5 h.
+    public func usualWeeklyPace(for account: String, plan: AccountPlan?) -> Double? {
+        model.weeklyPace(for: account, plan: plan)
     }
 }

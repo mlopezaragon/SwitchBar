@@ -5,6 +5,7 @@ import SwitchBarCore
 struct MenuPanelView: View {
     @Bindable var state: AppState
     private let codex = CodexModel.shared
+    private let subscriptions = SubscriptionsModel.shared
     /// Altura real de las tarjetas, para que el panel se ajuste a ellas
     /// mientras quepan y se desplace cuando no.
     @State private var cardsHeight: CGFloat = 0
@@ -39,7 +40,8 @@ struct MenuPanelView: View {
                 CodexCardView(
                     limits: limits,
                     email: codex.limitsEmail,
-                    planType: limits.planType ?? codex.account?.planType
+                    planType: limits.planType ?? codex.account?.planType,
+                    renewal: subscriptions.chatGPTState(for: codex.account)
                 )
             }
 
@@ -52,6 +54,10 @@ struct MenuPanelView: View {
             }
 
             TodayUsageRow(model: TokenUsageModel.shared)
+
+            SubscriptionsPanelRow(
+                next: subscriptions.nextRenewal(profiles: state.profilesList, codexAccount: codex.account)
+            )
 
             Button {
                 DetailWindowController.shared.show()
@@ -132,6 +138,9 @@ struct MenuPanelView: View {
                             for: profile.id
                         ),
                         isNextAutoSwitch: profile.id == next,
+                        renewal: subscriptions.state(for: profile, among: state.profilesList),
+                        limitReset: state.limitResetStatus(for: profile),
+                        limitResetAdvice: state.limitResetAdvice(for: profile),
                         onSwitch: { state.switchTo(profile.id) },
                         onReconnect: {
                             DetailWindowController.shared.show()
@@ -151,8 +160,8 @@ struct MenuPanelView: View {
     /// cabecera, los avisos, la tarjeta de Codex y el pie del panel.
     private var maxCardsHeight: CGFloat {
         let visible = NSScreen.main?.visibleFrame.height ?? 800
-        let codexCard: CGFloat = codex.visibleLimits == nil ? 0 : 110
-        return max(240, visible - 320 - codexCard)
+        let codexCard: CGFloat = codex.visibleLimits == nil ? 0 : 128
+        return max(240, visible - 356 - codexCard)
     }
 
     private var header: some View {
@@ -307,6 +316,56 @@ private struct TodayUsageRow: View {
         .animation(.easeOut(duration: 0.15), value: hovering)
         .animation(.smooth, value: today.cost)
         .help(L10n.tr("usage_stats.open"))
+    }
+}
+
+/// Próxima renovación de una suscripción; abre la ventana de suscripciones.
+private struct SubscriptionsPanelRow: View {
+    let next: SubscriptionRow?
+    @State private var hovering = false
+
+    var body: some View {
+        Button {
+            SubscriptionsWindowController.shared.show()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+                Text(L10n.tr("subscriptions.menu.title"))
+                Spacer()
+                if let next, let date = next.state?.date {
+                    Text(
+                        next.state?.isEstimate == true
+                            ? L10n.tr("subscriptions.menu.next_estimate", next.shortTitle, RenewalText.day(date))
+                            : L10n.tr("subscriptions.menu.next", next.shortTitle, RenewalText.day(date))
+                    )
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .foregroundStyle(.secondary)
+                    Text(RenewalText.countdown(date))
+                        .fontWeight(.semibold)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.caption)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(hovering ? 0.08 : 0.04))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .help(L10n.tr("subscriptions.open"))
     }
 }
 

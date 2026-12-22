@@ -93,6 +93,11 @@ struct DetailView: View {
                 Label(L10n.tr("usage_stats.open"), systemImage: "chart.bar.xaxis")
             }
             Button {
+                SubscriptionsWindowController.shared.show()
+            } label: {
+                Label(L10n.tr("subscriptions.menu.title"), systemImage: "calendar")
+            }
+            Button {
                 state.beginAddAccount()
             } label: {
                 Label(L10n.tr("account.add"), systemImage: "plus")
@@ -197,6 +202,8 @@ struct DetailView: View {
                 }
                 .help(L10n.tr("limit_resets.help"))
             }
+
+            LimitResetOfferControls(profile: profile, state: state)
 
             SharedAccountControls(
                 profile: profile,
@@ -349,6 +356,16 @@ struct DetailView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if let offer = LimitResetOffer.current(at: Date()) {
+                Text(L10n.tr(
+                    "auto_switch.choice_explanation.offer",
+                    LimitResetText.dayAndTime(offer.pending().plannedAt)
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
             Toggle(
                 L10n.tr("auto_switch.pace"),
                 isOn: $state.switchByPace
@@ -430,6 +447,43 @@ struct DetailView: View {
         }
     }
 
+}
+
+/// Restablecimiento gratuito de la cuenta: si queda por usar, qué conviene
+/// hacer con él y cómo decir a mano que ya se ha usado.
+private struct LimitResetOfferControls: View {
+    let profile: AccountProfile
+    let state: AppState
+
+    private static let usagePage = URL(string: "https://claude.ai/settings/usage")!
+
+    var body: some View {
+        let status = state.limitResetStatus(for: profile)
+        let advice = state.limitResetAdvice(for: profile)
+        if let explanation = LimitResetText.offerExplanation(status, advice: advice) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(L10n.tr("limit_resets.offer.title"), systemImage: "gift")
+                    .font(.callout.weight(.medium))
+                Text(explanation)
+                    .font(.caption)
+                    .foregroundStyle(advice == .useNow ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 14) {
+                    Toggle(L10n.tr("limit_resets.offer.toggle"), isOn: Binding(
+                        get: { status.pending == nil },
+                        set: { state.setLimitResetUsed($0, for: profile.id) }
+                    ))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .font(.caption)
+                    if status.pending != nil {
+                        Link(L10n.tr("limit_resets.offer.open"), destination: Self.usagePage)
+                            .font(.caption)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Controles de cuenta compartida: tope personal de uso de 5 h y semanal para

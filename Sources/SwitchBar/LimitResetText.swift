@@ -56,6 +56,59 @@ enum LimitResetText {
         }
     }
 
+    /// Línea de la tarjeta para un restablecimiento gratuito pendiente, o
+    /// `nil` si la cuenta no tiene ninguno.
+    static func offerLine(_ status: LimitResetStatus, advice: PendingLimitReset.Advice?) -> String? {
+        guard let pending = status.pending else { return nil }
+        switch advice {
+        case .useNow:
+            return L10n.tr("limit_resets.offer.card.use_now", shortDayAndTime(pending.endsAt))
+        case .waitForWeeklyReset(let reset):
+            return L10n.tr("limit_resets.offer.card.wait", shortDayAndTime(reset))
+        case .spendFirst, nil:
+            return L10n.tr("limit_resets.offer.card.pending", shortDayAndTime(pending.endsAt))
+        }
+    }
+
+    /// Explicación del estado de ese restablecimiento en la ventana de detalle
+    /// y al pasar el ratón por la línea de la tarjeta.
+    static func offerExplanation(_ status: LimitResetStatus, advice: PendingLimitReset.Advice?) -> String? {
+        switch status {
+        case .none:
+            return nil
+        case .excluded:
+            return L10n.tr("limit_resets.offer.explanation.excluded")
+        case .used(let at):
+            return at.map { L10n.tr("limit_resets.offer.used_at", dayAndTime($0)) }
+                ?? L10n.tr("limit_resets.offer.used")
+        case .pending(let pending):
+            switch advice {
+            case .useNow:
+                return L10n.tr("limit_resets.offer.explanation.use_now", dayAndTime(pending.endsAt))
+            case .waitForWeeklyReset(let reset):
+                return L10n.tr("limit_resets.offer.explanation.wait", dayAndTime(reset))
+            case .spendFirst, nil:
+                return L10n.tr("limit_resets.offer.explanation.spend_first", dayAndTime(pending.endsAt))
+            }
+        }
+    }
+
+    /// Cuenta en un aviso. El plan distingue dos con el mismo correo.
+    static func accountName(_ profile: AccountProfile) -> String {
+        profile.plan.map { "\(profile.emailAddress) (\($0.displayName))" } ?? profile.emailAddress
+    }
+
+    /// «vie, 25 dic, 8:59».
+    static func dayAndTime(_ date: Date) -> String {
+        format(date, template: "EEEdMMMjmm")
+    }
+
+    /// «vie, 8:59» si es en los próximos días, para que quepa en una línea de
+    /// la tarjeta; más adelante el día de la semana no basta.
+    private static func shortDayAndTime(_ date: Date, now: Date = Date()) -> String {
+        date.timeIntervalSince(now) < 6 * 86_400 ? format(date, template: "EEEjmm") : dayAndTime(date)
+    }
+
     /// Ayuda de la línea de la tarjeta: el desglose y de dónde sale el dato.
     static func help(_ resets: LimitResets?, now: Date = Date()) -> String {
         (rows(resets, now: now) + [L10n.tr("limit_resets.help")]).joined(separator: "\n")

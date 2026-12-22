@@ -1,5 +1,82 @@
 # Changelog
 
+## 1.10.0 — 2026-12-22
+
+- Automatic switching now counts on Anthropic's free holiday reset
+  (one per paid account, to be used by December 24, 2026 at 11:59 PM PT):
+  - An account that still has it is spent before that night, because the
+    reset gives back what was used and nothing else; an account that has
+    already used it keeps its own weekly reset. Until now only the weekly
+    reset counted, so an account with its reset already used could be spent
+    before others whose quota was lost sooner.
+  - SwitchBar sees in its own usage history which accounts have used it (the
+    week drops back to zero on the same reset date). You can correct it with
+    a switch in the main window, also for an account whose plan looks newer
+    than the offer. Anthropic only shows these resets in Claude Code and on
+    claude.ai, and SwitchBar does not pose as either.
+  - Each card says what to do with it: spend the week first, use it now, or
+    save it because the week is about to reset on its own. A notice arrives
+    when an account runs out of week with its reset unused, on the last
+    morning with the ones to use that night, that same night, and again
+    90 minutes before it expires. SwitchBar never uses it for you.
+  - An exhausted account with its reset unused is read every 10 minutes
+    instead of every hour, so it is back in the rotation soon after you
+    use it.
+- The measured pace takes the double usage promotion into account
+  (December 21 to January 3): what was measured before it counts half while
+  it lasts, and double when it ends.
+- Accounts no longer take turns every ten minutes:
+  - Whether a week can still be spent before it resets is judged by the
+    account's usual pace. The pace of the last half hour depends on which
+    account is active, so a Team and an Ultra account each saw the other in
+    danger. The active one is kept until its 5-hour window is spent, or
+    until there is clearly time to spare.
+  - An account that had to be left because of its pace does not get its turn
+    back until its 5-hour window resets: it only lasted a few minutes.
+- Local API for other apps on this Mac, such as Cetro: a Unix socket at
+  `~/Library/Application Support/ClaudeSwitch/api.sock` (mode 0600, inside
+  the 0700 folder) that only answers processes of the same user. It shows
+  the accounts with their limits, the forecast and the token usage. Cetro,
+  signed by its developer team, can also switch, undo and turn automatic
+  switching on or off, through the same paths and checks as the panel
+  buttons; any other program gets `forbidden`. It never sends tokens,
+  credentials or e-mail addresses, and makes no network requests.
+- Local API: Cetro can also change your share of a shared account (your
+  5-hour and weekly caps, or stop sharing it), with the same rules as the
+  panel sliders and the same locked write, and SwitchBar applies it at
+  once. The state shows each shared account's caps, as the panel does.
+
+## 1.9.0 — 2026-12-14
+
+- Subscriptions: when each account renews, so you can decide which to keep
+  and which to cancel for a while (a trip, a quiet month) and bring back
+  later. A new Subscriptions window (from the panel and the main window)
+  lists every Claude and ChatGPT subscription by its next renewal, with:
+  - the renewal date and time, and how many days are left;
+  - the last moment to cancel without paying for the next period (24 hours
+    before the renewal, as Anthropic asks);
+  - the price, with claude.com/pricing list prices filled in (Pro $20,
+    Max $100, Ultra $200, monthly, before tax) and editable, and above
+    them what you spend per month and what the cancelled ones save;
+  - a "Renews" switch per account to note that you cancelled it on the
+    website (SwitchBar never cancels anything). From the day the paid
+    period ends, automatic switching stops counting on that account.
+- Every account card in the panel shows its next renewal, in orange when it
+  is 3 days away or less, and a notice arrives 3 days before each renewal
+  (can be turned off).
+- Claude: Anthropic doesn't report the billing day, so SwitchBar estimates
+  it from when the subscription started (`subscription_created_at`, read
+  with the account's own token every 12 hours together with the usage
+  query) and marks it with ≈. An upgrade restarts the cycle that day, so
+  the date can be corrected with the one shown in claude.ai › Settings ›
+  Billing; the correction is kept until the subscription changes. Team
+  seats share one row per organization, with a switch per seat.
+- ChatGPT (Codex): the exact renewal date comes from OpenAI if you turn on
+  "Check the ChatGPT renewal" (off by default). It asks OpenAI every
+  6 hours with the session Codex is signed in with on this Mac; it is
+  SwitchBar's only request to OpenAI, and the session is never stored,
+  renewed or sent anywhere else. See PRIVACY.md.
+
 ## 1.8.3 — 2026-12-12
 
 - Every model Codex offers now has a price in the usage window, so none

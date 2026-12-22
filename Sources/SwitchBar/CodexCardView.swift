@@ -8,6 +8,8 @@ struct CodexCardView: View {
     let limits: CodexLimits
     let email: String?
     let planType: String?
+    /// Renovación de la suscripción de ChatGPT, si el usuario la consulta.
+    var renewal: RenewalState? = nil
 
     var body: some View {
         // Cada medio minuto: el reinicio de una ventana y el «hace X» avanzan
@@ -27,6 +29,10 @@ struct CodexCardView: View {
                 }
 
                 footer(current)
+
+                if let renewal {
+                    RenewalLine(state: renewal)
+                }
             }
             .padding(12)
             .background(

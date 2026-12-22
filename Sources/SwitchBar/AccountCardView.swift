@@ -18,6 +18,11 @@ struct AccountCardView: View {
     var suggestsReconnect: Bool = false
     /// Destino del cambio automático si la activa llegara ahora a un límite.
     var isNextAutoSwitch: Bool = false
+    /// Próxima renovación de su suscripción, o hasta cuándo sigue activa.
+    var renewal: RenewalState? = nil
+    /// Restablecimiento gratuito de la cuenta, y qué conviene hacer con él.
+    var limitReset: LimitResetStatus = .none
+    var limitResetAdvice: PendingLimitReset.Advice? = nil
     let onSwitch: () -> Void
     let onReconnect: () -> Void
 
@@ -96,6 +101,20 @@ struct AccountCardView: View {
                         .help(LimitResetText.help(usage?.limitResets))
                 }
 
+                if let line = LimitResetText.offerLine(limitReset, advice: limitResetAdvice) {
+                    Label(line, systemImage: "gift")
+                        .font(.caption2)
+                        .foregroundStyle(
+                            limitResetAdvice == .useNow ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)
+                        )
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(LimitResetText.offerExplanation(limitReset, advice: limitResetAdvice) ?? "")
+                }
+
+                if let renewal {
+                    RenewalLine(state: renewal)
+                }
+
                 if suggestsReconnect {
                     // La espera puede ser larga y no depende de la app, pero
                     // reconectar la cuenta la arregla al instante: el botón
@@ -155,5 +174,43 @@ struct NextAutoSwitchBadge: View {
             .foregroundStyle(Color.accentColor)
             .fixedSize()
             .help(L10n.tr("account.next.help"))
+    }
+}
+
+/// Línea de renovación de una suscripción en las tarjetas del panel.
+struct RenewalLine: View {
+    let state: RenewalState
+
+    var body: some View {
+        if let line = RenewalText.cardLine(state) {
+            Label(line, systemImage: icon)
+                .font(.caption2)
+                .lineLimit(1)
+                .foregroundStyle(style)
+                .help(RenewalText.cardHelp(state))
+        }
+    }
+
+    /// Se renueva en los próximos días: es cuando aún da tiempo a cancelar.
+    private var isSoon: Bool {
+        guard state.kind == .renews, let date = state.date else { return false }
+        return date.timeIntervalSinceNow <= SubscriptionsModel.noticeLead
+    }
+
+    private var icon: String {
+        switch state.kind {
+        case .renews: isSoon ? "calendar.badge.exclamationmark" : "calendar"
+        case .paymentIssue: "creditcard.trianglebadge.exclamationmark"
+        case .cancelled: "calendar.badge.minus"
+        case .ended: "xmark.circle"
+        }
+    }
+
+    private var style: AnyShapeStyle {
+        switch state.kind {
+        case .renews: isSoon ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary)
+        case .paymentIssue: AnyShapeStyle(.orange)
+        case .cancelled, .ended: AnyShapeStyle(.secondary)
+        }
     }
 }

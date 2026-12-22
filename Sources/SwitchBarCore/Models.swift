@@ -409,6 +409,15 @@ public struct AccountProfile: Codable, Identifiable, Sendable, Equatable {
             ?? AccountPlan(rawType: subscriptionType, rateLimitTier: tier)
     }
 
+    /// Desde cuándo tiene la cuenta su plan, hasta donde se sabe: la fecha
+    /// más reciente entre su alta y la de la suscripción (en Team y
+    /// Enterprise, la de la organización). Subir de plan no la mueve.
+    public var planSince: Date? {
+        ["accountCreatedAt", "subscriptionCreatedAt"]
+            .compactMap { identityField($0).flatMap(ISO8601.parse) }
+            .max()
+    }
+
     /// Nombre de la organización. En las cuentas personales es uno genérico
     /// («…'s Organization») que no aporta nada al usuario.
     public var organizationName: String? {
