@@ -12,9 +12,21 @@ private func carpetaTemporal() throws -> URL {
     return dir
 }
 
+/// El hilo de las pruebas que esperan bloqueadas a que el servidor conteste.
+///
+/// El servidor contesta desde los hilos de Swift Concurrency, que son tantos
+/// como núcleos. Si las pruebas esperasen en ellos, en un Mac con pocos los
+/// ocuparían todos y la respuesta no llegaría nunca. `Cliente` y `conNC` son
+/// suyos para que el compilador no deje usarlos desde otro sitio.
+@globalActor actor HiloDeEspera {
+    static let shared = HiloDeEspera()
+    private let cola = DispatchSerialQueue(label: "pruebas de la API local")
+    nonisolated var unownedExecutor: UnownedSerialExecutor { cola.asUnownedSerialExecutor() }
+}
+
 /// Cliente de pruebas. El tiempo de espera solo evita que un fallo cuelgue
 /// los tests: si todo va bien, cada lectura vuelve en cuanto llega la línea.
-private final class Cliente {
+@HiloDeEspera private final class Cliente {
     private let descriptor: Int32
     private var pendiente = Data()
     /// La última línea tal como llegó, para buscar en ella lo que no debe salir.
@@ -112,7 +124,7 @@ private func modo(_ path: String) -> mode_t {
     #expect(modo(dir.path) == 0o700)
 }
 
-@Test func contestaHelloEstadoConsumoYAutomatico() throws {
+@HiloDeEspera @Test func contestaHelloEstadoConsumoYAutomatico() throws {
     let servidor = LocalAPIServer(directoryURL: try carpetaTemporal(), handler: AtiendeFijo(), trust: try confiaEnLasPruebas())
     try servidor.start()
     defer { servidor.stop() }
@@ -139,7 +151,7 @@ private func modo(_ path: String) -> mode_t {
 }
 
 /// Es lo que hace `echo … | nc -U` nada más preguntar.
-@Test func quienCierraSuMitadRecibeSusRespuestasYSeAcaba() throws {
+@HiloDeEspera @Test func quienCierraSuMitadRecibeSusRespuestasYSeAcaba() throws {
     let servidor = LocalAPIServer(directoryURL: try carpetaTemporal(), handler: AtiendeFijo())
     try servidor.start()
     defer { servidor.stop() }
@@ -156,7 +168,7 @@ private func modo(_ path: String) -> mode_t {
 }
 
 /// Contestar a quien ya no está daría un SIGPIPE, que cierra la app entera.
-@Test func quienPreguntaYSeVaNoCierraSwitchBar() throws {
+@HiloDeEspera @Test func quienPreguntaYSeVaNoCierraSwitchBar() throws {
     let servidor = LocalAPIServer(directoryURL: try carpetaTemporal(), handler: AtiendeFijo())
     try servidor.start()
     defer { servidor.stop() }
@@ -171,7 +183,7 @@ private func modo(_ path: String) -> mode_t {
 }
 
 /// Con la firma que se pide para cambiar: si no, `switch` diría `forbidden` antes de mirar sus campos.
-@Test func loQueNoEntiendeLoContestaConUnCodigo() throws {
+@HiloDeEspera @Test func loQueNoEntiendeLoContestaConUnCodigo() throws {
     let servidor = LocalAPIServer(directoryURL: try carpetaTemporal(), handler: AtiendeFijo(), trust: try confiaEnLasPruebas())
     try servidor.start()
     defer { servidor.stop() }
@@ -193,7 +205,7 @@ private func modo(_ path: String) -> mode_t {
     #expect(malTipo["error"] as? String == "badRequest")
 }
 
-@Test func unaPeticionDemasiadoLargaCierraLaConexion() throws {
+@HiloDeEspera @Test func unaPeticionDemasiadoLargaCierraLaConexion() throws {
     let servidor = LocalAPIServer(directoryURL: try carpetaTemporal(), handler: AtiendeFijo())
     try servidor.start()
     defer { servidor.stop() }
@@ -209,7 +221,7 @@ private func modo(_ path: String) -> mode_t {
     #expect(otro.pide(#"{"id": 1, "op": "hello"}"#)?["ok"] as? Bool == true)
 }
 
-@Test func losAvisosSoloLleganAQuienLosPide() throws {
+@HiloDeEspera @Test func losAvisosSoloLleganAQuienLosPide() throws {
     let servidor = LocalAPIServer(directoryURL: try carpetaTemporal(), handler: AtiendeFijo())
     try servidor.start()
     defer { servidor.stop() }
@@ -238,7 +250,7 @@ private func modo(_ path: String) -> mode_t {
     #expect(try Data(contentsOf: ocupado) == Data("no es un socket".utf8))
 }
 
-@Test func noLeQuitaElSocketAOtroSwitchBarEnMarcha() throws {
+@HiloDeEspera @Test func noLeQuitaElSocketAOtroSwitchBarEnMarcha() throws {
     let dir = try carpetaTemporal()
     let primero = LocalAPIServer(directoryURL: dir, handler: AtiendeFijo())
     try primero.start()
@@ -262,7 +274,7 @@ private func dejaUnSocketHuerfano(en path: String) throws {
     #expect(enlazado == 0)
 }
 
-@Test func unSocketAbandonadoSeSustituye() throws {
+@HiloDeEspera @Test func unSocketAbandonadoSeSustituye() throws {
     let dir = try carpetaTemporal()
     let path = dir.appendingPathComponent(LocalAPI.socketName).path
     // También el que quedó a medio preparar, con su nombre provisional.
@@ -380,7 +392,7 @@ private final class AtiendeConMotor: LocalAPIHandling, @unchecked Sendable {
     }
 }
 
-@Test func cambiarYDeshacerPorLaAPIConCredencialesFalsas() throws {
+@HiloDeEspera @Test func cambiarYDeshacerPorLaAPIConCredencialesFalsas() throws {
     let dir = try carpetaTemporal()
     let keychain = FakeKeychain()
     let jsonURL = dir.appendingPathComponent(".claude.json")
@@ -438,7 +450,7 @@ private final class AtiendeConMotor: LocalAPIHandling, @unchecked Sendable {
     #expect(try store.readActiveIdentity()?.id == "uA")
 }
 
-@Test func losTopesDeUnaCuentaCompartidaSeGuardanConLaEscrituraDeSwitchBar() throws {
+@HiloDeEspera @Test func losTopesDeUnaCuentaCompartidaSeGuardanConLaEscrituraDeSwitchBar() throws {
     let dir = try carpetaTemporal()
     let keychain = FakeKeychain()
     let store = ClaudeCodeStore(keychain: keychain, claudeJsonURL: dir.appendingPathComponent(".claude.json"))
@@ -546,7 +558,7 @@ private final class ApuntaCambios: LocalAPIHandling, @unchecked Sendable {
 /// Lo que contesta el servidor a una línea mandada con `nc -U`, como haría
 /// cualquier programa del usuario. El tiempo de espera solo evita que un fallo
 /// cuelgue los tests.
-private func conNC(_ linea: String, en socket: URL) throws -> [String: Any]? {
+@HiloDeEspera private func conNC(_ linea: String, en socket: URL) throws -> [String: Any]? {
     let nc = Process()
     nc.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
     nc.arguments = ["-U", socket.path]
@@ -569,7 +581,7 @@ private func conNC(_ linea: String, en socket: URL) throws -> [String: Any]? {
     return try JSONSerialization.jsonObject(with: primera) as? [String: Any]
 }
 
-@Test func unProgramaSinLaFirmaDeCetroVePeroNoCambiaNada() throws {
+@HiloDeEspera @Test func unProgramaSinLaFirmaDeCetroVePeroNoCambiaNada() throws {
     let atiende = ApuntaCambios()
     let servidor = LocalAPIServer(directoryURL: try carpetaTemporal(), handler: atiende)
     try servidor.start()
@@ -590,7 +602,7 @@ private func conNC(_ linea: String, en socket: URL) throws -> [String: Any]? {
     #expect(atiende.cambios.isEmpty)
 }
 
-@Test func otroProgramaConNcNoPuedeCambiarDeCuenta() throws {
+@HiloDeEspera @Test func otroProgramaConNcNoPuedeCambiarDeCuenta() throws {
     let atiende = ApuntaCambios()
     let servidor = LocalAPIServer(directoryURL: try carpetaTemporal(), handler: atiende)
     try servidor.start()
@@ -605,7 +617,7 @@ private func conNC(_ linea: String, en socket: URL) throws -> [String: Any]? {
     #expect(atiende.cambios.isEmpty)
 }
 
-@Test func quienCumpleElRequisitoSiCambia() throws {
+@HiloDeEspera @Test func quienCumpleElRequisitoSiCambia() throws {
     // La firma de nc, que es otro proceso: la comprobación es la de verdad, de un proceso a otro.
     let atiende = ApuntaCambios()
     let trust = LocalAPITrust(requirement: #"identifier "com.apple.nc" and anchor apple"#)
