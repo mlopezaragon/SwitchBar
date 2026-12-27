@@ -152,6 +152,7 @@
 
 "shared.title" = "Compte partagé";
 "shared.caps_summary" = "mes plafonds : %1$d %% / %2$d %%";
+"shared.weekly_cap_summary" = "mon plafond : %d %%";
 "shared.disabled" = "désactivé";
 "shared.reserve" = "Réserver de l’utilisation à une autre personne";
 "shared.five_hour_cap" = "Mon plafond sur 5 heures";
@@ -170,7 +171,7 @@
 "time.hours_minutes" = "%1$d h %2$d min";
 "time.days" = "%d j";
 "time.days_hours" = "%1$d j %2$d h";
-"time.reset_now" = "réinitialisation immédiate";
+"time.was_reset" = "réinitialisée %@";
 "time.remaining" = "reste %@ · %@";
 "time.seconds_ago" = "il y a %d s";
 "time.minutes_ago" = "il y a %d min";
@@ -178,6 +179,7 @@
 "time.days_ago" = "il y a %d j";
 
 "state.login_sync_failed" = "/login a été détecté, mais le compte associé n’a pas pu être actualisé : %@";
+"state.session_of_other_account" = "La session enregistrée pour %1$@ appartenait en réalité à %2$@ : ses limites et réinitialisations n’étaient pas les siennes. Reconnectez %1$@.";
 "state.unexpected_error" = "L’opération n’a pas pu être effectuée. Vos données sont intactes ; réessayez.";
 "state.legacy_migration_failed" = "Impossible de migrer l’ancien stockage de comptes : %@";
 "state.local_read_failed" = "Impossible de lire l’état local sans risquer une perte de données : %@";

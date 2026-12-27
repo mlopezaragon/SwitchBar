@@ -152,6 +152,7 @@
 
 "shared.title" = "Cuenta compartida";
 "shared.caps_summary" = "mis topes: %1$d %% / %2$d %%";
+"shared.weekly_cap_summary" = "mi tope: %d %%";
 "shared.disabled" = "desactivada";
 "shared.reserve" = "Reservar uso para otra persona";
 "shared.five_hour_cap" = "Mi tope de 5 horas";
@@ -170,7 +171,7 @@
 "time.hours_minutes" = "%1$d h %2$d";
 "time.days" = "%d d";
 "time.days_hours" = "%1$d d %2$d h";
-"time.reset_now" = "se restablece ya";
+"time.was_reset" = "restablecida %@";
 "time.remaining" = "quedan %@ · %@";
 "time.seconds_ago" = "hace %d s";
 "time.minutes_ago" = "hace %d min";
@@ -178,6 +179,7 @@
 "time.days_ago" = "hace %d d";
 
 "state.login_sync_failed" = "Se detectó /login, pero no se pudo actualizar la cuenta vinculada: %@";
+"state.session_of_other_account" = "La sesión guardada de %1$@ era en realidad de %2$@, así que sus límites y reinicios no eran los suyos. Vuelve a conectar %1$@.";
 "state.unexpected_error" = "No se pudo completar la operación. Tus datos siguen intactos; inténtalo de nuevo.";
 "state.legacy_migration_failed" = "No se pudo migrar el almacén antiguo: %@";
 "state.local_read_failed" = "No se pudo leer el estado local sin riesgo de perder datos: %@";

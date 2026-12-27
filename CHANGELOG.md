@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.10.1 — 2026-12-27
+
+- An account can no longer show the limits of another one. Claude Code could
+  renew the session of one account while `~/.claude.json` named a different
+  one, and SwitchBar saved that session under the wrong account: an Ultra
+  account then showed the 5-hour window, the percentages and the reset dates
+  of a Team account. Now:
+  - A renewed session is saved only in the account it belongs to. SwitchBar
+    asks Anthropic who owns it, and falls back on the account that recent
+    versions of Claude Code note next to the token.
+  - Every saved session is checked once per launch and every 12 hours, before
+    its usage is read. One that belongs to another account goes back to it,
+    its readings are discarded, and SwitchBar asks you to reconnect the
+    account that was left without a session.
+- The time left until a reset keeps counting down. It stayed at whatever it
+  was when the percentage last changed, so two limits that reset at the same
+  moment could show 23 hours and 5 days. The same goes for "updated … ago"
+  and the days left until a renewal.
+- Once a reset time has passed, the limit shows 0% and when it was reset,
+  instead of the old percentage, also for an account that cannot be read.
+- The plan of an account you are not using is updated too, for example after
+  moving from Max to Ultra.
+- An Ultra account no longer shows a 5-hour limit before its first reading,
+  nor your 5-hour cap in the shared account summary.
+
 ## 1.10.0 — 2026-12-22
 
 - Automatic switching now counts on Anthropic's free holiday reset

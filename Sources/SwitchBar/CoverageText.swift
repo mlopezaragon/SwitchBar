@@ -16,7 +16,7 @@ enum CoverageText {
                 L10n.tr("forecast.none.resumes", ResetFormatter.absolute($0))
             } ?? L10n.tr("forecast.none")
         }
-        let remaining = ResetFormatter.compact(runsOutAt)
+        let remaining = ResetFormatter.compact(runsOutAt, now: now)
         let at = ResetFormatter.absolute(runsOutAt)
         if let resumesAt = forecast.resumesAt {
             let resumes = ResetFormatter.absolute(resumesAt)

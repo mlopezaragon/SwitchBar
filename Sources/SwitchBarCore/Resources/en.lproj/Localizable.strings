@@ -152,6 +152,7 @@
 
 "shared.title" = "Shared account";
 "shared.caps_summary" = "my caps: %1$d%% / %2$d%%";
+"shared.weekly_cap_summary" = "my cap: %d%%";
 "shared.disabled" = "disabled";
 "shared.reserve" = "Reserve usage for someone else";
 "shared.five_hour_cap" = "My 5-hour cap";
@@ -170,7 +171,7 @@
 "time.hours_minutes" = "%1$d hr %2$d min";
 "time.days" = "%d d";
 "time.days_hours" = "%1$d d %2$d hr";
-"time.reset_now" = "resets now";
+"time.was_reset" = "reset %@";
 "time.remaining" = "%@ remaining · %@";
 "time.seconds_ago" = "%d sec ago";
 "time.minutes_ago" = "%d min ago";
@@ -178,6 +179,7 @@
 "time.days_ago" = "%d d ago";
 
 "state.login_sync_failed" = "/login was detected, but the linked account could not be updated: %@";
+"state.session_of_other_account" = "The session saved for %1$@ actually belonged to %2$@, so its limits and resets were not its own. Reconnect %1$@.";
 "state.unexpected_error" = "The operation could not be completed. Your data is still intact; please try again.";
 "state.legacy_migration_failed" = "The old account store could not be migrated: %@";
 "state.local_read_failed" = "The local state could not be read without risking data loss: %@";

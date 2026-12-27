@@ -152,6 +152,7 @@
 
 "shared.title" = "共享账户";
 "shared.caps_summary" = "我的上限：%1$d%% / %2$d%%";
+"shared.weekly_cap_summary" = "我的上限：%d%%";
 "shared.disabled" = "已停用";
 "shared.reserve" = "为其他人保留用量";
 "shared.five_hour_cap" = "我的 5 小时上限";
@@ -170,7 +171,7 @@
 "time.hours_minutes" = "%1$d 小时 %2$d 分钟";
 "time.days" = "%d 天";
 "time.days_hours" = "%1$d 天 %2$d 小时";
-"time.reset_now" = "现在重置";
+"time.was_reset" = "已于%@重置";
 "time.remaining" = "剩余 %@ · %@";
 "time.seconds_ago" = "%d 秒前";
 "time.minutes_ago" = "%d 分钟前";
@@ -178,6 +179,7 @@
 "time.days_ago" = "%d 天前";
 
 "state.login_sync_failed" = "检测到 /login，但无法更新已关联的账户：%@";
+"state.session_of_other_account" = "为 %1$@ 保存的会话实际上属于 %2$@，因此显示的限额和重置时间并不是它自己的。请重新连接 %1$@。";
 "state.unexpected_error" = "无法完成操作。你的数据仍然完好，请重试。";
 "state.legacy_migration_failed" = "无法迁移旧的账户存储：%@";
 "state.local_read_failed" = "为避免数据丢失，未能读取本地状态：%@";

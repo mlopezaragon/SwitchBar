@@ -11,26 +11,33 @@ struct UsageBar: View {
     /// tenga: se dice en vez de pintar una barra vacía.
     var unreported: Bool = false
 
-    private var fraction: Double {
+    private func fraction(_ window: UsageWindow?) -> Double {
         guard let u = window?.utilization else { return 0 }
         return min(max(u / 100, 0), 1)
     }
 
     /// Utilización relativa al tope personal (si lo hay) para elegir el color.
-    private var effectiveUtilization: Double? {
+    private func effectiveUtilization(_ window: UsageWindow?) -> Double? {
         guard let u = window?.utilization else { return nil }
         guard let cap, cap > 0, cap < 100 else { return u }
         return min(100, u / cap * 100)
     }
 
-    private var fillColor: Color {
-        guard let u = effectiveUtilization else { return .secondary }
+    private func fillColor(_ window: UsageWindow?) -> Color {
+        guard let u = effectiveUtilization(window) else { return .secondary }
         if u >= 90 { return .red }
         if u >= 75 { return .orange }
         return .accentColor
     }
 
     var body: some View {
+        // El tiempo que falta avanza aunque el porcentaje no cambie.
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            row(window?.current(at: context.date), now: context.date)
+        }
+    }
+
+    private func row(_ window: UsageWindow?, now: Date) -> some View {
         HStack(spacing: 8) {
             Text(label)
                 .font(.caption)
@@ -44,31 +51,31 @@ struct UsageBar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .help(L10n.tr("usage.unreported.help"))
             } else {
-                bar
+                bar(window)
 
                 Text(window.map { "\(Int($0.utilization.rounded())) %" } ?? "—")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(window == nil ? .tertiary : .primary)
                     .frame(width: 38, alignment: .trailing)
 
-                Text(ResetFormatter.compact(window?.resetsAt))
+                Text(ResetFormatter.compact(window?.resetsAt, now: now))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
                     .frame(width: 46, alignment: .trailing)
                     .lineLimit(1)
-                    .help(ResetFormatter.absolute(window?.resetsAt))
+                    .help(ResetFormatter.long(window?.resetsAt, now: now))
             }
         }
     }
 
-    private var bar: some View {
+    private func bar(_ window: UsageWindow?) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule()
                     .fill(.quaternary)
                 Capsule()
-                    .fill(fillColor)
-                    .frame(width: max(4, geo.size.width * fraction))
+                    .fill(fillColor(window))
+                    .frame(width: max(4, geo.size.width * fraction(window)))
                     .opacity(window == nil ? 0 : 1)
             }
             // La marca del tope sobresale de la barra a propósito, así que

@@ -94,12 +94,12 @@ struct AnthropicStatusBanner: View {
                     if let code = snapshot.claudeCode {
                         componentPill("Claude Code", health: code.health)
                     }
-                    Text(
+                    LiveText { now in
                         L10n.tr(
                             "anthropic.status.updated",
-                            ResetFormatter.since(snapshot.fetchedAt)
+                            ResetFormatter.since(snapshot.fetchedAt, now: now)
                         )
-                    )
+                    }
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }

@@ -349,8 +349,10 @@ private struct SubscriptionRowView: View {
         case (.chatGPT, _):
             if let fetched = model.ledger.chatGPT?.fetchedAt {
                 // «vor 5 Min.» ya acaba en punto: no se repite.
-                let text = L10n.tr("subscriptions.source.server", ResetFormatter.since(fetched))
-                Text(text.hasSuffix("..") ? String(text.dropLast()) : text)
+                LiveText { now in
+                    let text = L10n.tr("subscriptions.source.server", ResetFormatter.since(fetched, now: now))
+                    return text.hasSuffix("..") ? String(text.dropLast()) : text
+                }
             }
         default:
             EmptyView()

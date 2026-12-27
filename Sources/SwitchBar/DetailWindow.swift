@@ -179,8 +179,8 @@ struct DetailView: View {
                 }
             }
 
-            HStack(spacing: 24) {
-                if usage?.fiveHourLimitRemoved != true {
+            HStack(alignment: .top, spacing: 24) {
+                if profile.showsFiveHourLimit(usage) {
                     UsageRing(label: L10n.tr("usage.five_hours"), window: usage?.fiveHour)
                 }
                 UsageRing(label: L10n.tr("usage.week"), window: usage?.sevenDay,
@@ -208,16 +208,13 @@ struct DetailView: View {
             SharedAccountControls(
                 profile: profile,
                 state: state,
-                hasFiveHourLimit: usage?.fiveHourLimitRemoved != true
+                hasFiveHourLimit: profile.showsFiveHourLimit(usage)
             )
 
             if let fetched = usage?.fetchedAt {
-                Text(
-                    L10n.tr(
-                        "usage.updated",
-                        ResetFormatter.since(fetched)
-                    )
-                )
+                LiveText { now in
+                    L10n.tr("usage.updated", ResetFormatter.since(fetched, now: now))
+                }
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
@@ -527,11 +524,9 @@ private struct SharedAccountControls: View {
                         .font(.callout)
                     if shared {
                         Text(
-                            L10n.tr(
-                                "shared.caps_summary",
-                                Int(fiveHourCap),
-                                Int(weeklyCap)
-                            )
+                            hasFiveHourLimit
+                                ? L10n.tr("shared.caps_summary", Int(fiveHourCap), Int(weeklyCap))
+                                : L10n.tr("shared.weekly_cap_summary", Int(weeklyCap))
                         )
                             .font(.caption)
                             .foregroundStyle(.secondary)

@@ -690,9 +690,9 @@ private struct UpdatedLabel: View {
     let model: TokenUsageModel
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { _ in
+        TimelineView(.periodic(from: .now, by: 15)) { context in
             if let last = model.lastScanAt {
-                Text(L10n.tr("usage_stats.updated", ResetFormatter.since(last)))
+                Text(L10n.tr("usage_stats.updated", ResetFormatter.since(last, now: context.date)))
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }

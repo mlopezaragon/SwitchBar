@@ -28,7 +28,7 @@ struct CodexCardView: View {
                     }
                 }
 
-                footer(current)
+                footer(current, now: context.date)
 
                 if let renewal {
                     RenewalLine(state: renewal)
@@ -84,10 +84,10 @@ struct CodexCardView: View {
         }
     }
 
-    private func footer(_ current: CodexLimits) -> some View {
+    private func footer(_ current: CodexLimits, now: Date) -> some View {
         HStack(spacing: 8) {
             Label(
-                L10n.tr("codex.observed", ResetFormatter.since(current.observedAt)),
+                L10n.tr("codex.observed", ResetFormatter.since(current.observedAt, now: now)),
                 systemImage: "clock"
             )
             .lineLimit(1)

@@ -84,7 +84,7 @@ struct AccountCardView: View {
                 VStack(spacing: 5) {
                     // Una Ultra verificada no tiene límite de 5 h: no hay
                     // barra que enseñar, igual que en claude.ai.
-                    if usage?.fiveHourLimitRemoved != true {
+                    if profile.showsFiveHourLimit(usage) {
                         UsageBar(label: L10n.tr("usage.five_hours"), window: usage?.fiveHour, cap: profile.sharedFiveHourCap)
                     }
                     UsageBar(label: L10n.tr("usage.week"), window: usage?.sevenDay, cap: profile.sharedWeeklyCap,
@@ -120,15 +120,15 @@ struct AccountCardView: View {
                     // reconectar la cuenta la arregla al instante: el botón
                     // va aquí mismo, junto al dato que delata el problema.
                     HStack(spacing: 8) {
-                        Label(
-                            isRenewalBlocked
-                                ? L10n.tr("usage.renewal_blocked.short")
-                                : L10n.tr(
-                                    "usage.stale",
-                                    ResetFormatter.since(usage?.fetchedAt)
-                                ),
-                            systemImage: "exclamationmark.arrow.circlepath"
-                        )
+                        Label {
+                            LiveText { now in
+                                isRenewalBlocked
+                                    ? L10n.tr("usage.renewal_blocked.short")
+                                    : L10n.tr("usage.stale", ResetFormatter.since(usage?.fetchedAt, now: now))
+                            }
+                        } icon: {
+                            Image(systemName: "exclamationmark.arrow.circlepath")
+                        }
                         .font(.caption2)
                         .foregroundStyle(.orange)
                         Spacer(minLength: 4)
@@ -140,10 +140,11 @@ struct AccountCardView: View {
                         .font(.caption2.weight(.semibold))
                     }
                 } else if isUsageStale, let fetchedAt = usage?.fetchedAt {
-                    Label(
-                        L10n.tr("usage.stale", ResetFormatter.since(fetchedAt)),
-                        systemImage: "clock.badge.exclamationmark"
-                    )
+                    Label {
+                        LiveText { L10n.tr("usage.stale", ResetFormatter.since(fetchedAt, now: $0)) }
+                    } icon: {
+                        Image(systemName: "clock.badge.exclamationmark")
+                    }
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                 }
@@ -182,33 +183,36 @@ struct RenewalLine: View {
     let state: RenewalState
 
     var body: some View {
-        if let line = RenewalText.cardLine(state) {
-            Label(line, systemImage: icon)
-                .font(.caption2)
-                .lineLimit(1)
-                .foregroundStyle(style)
-                .help(RenewalText.cardHelp(state))
+        // Los días que faltan cambian aunque la fecha siga siendo la misma.
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            if let line = RenewalText.cardLine(state, now: context.date) {
+                Label(line, systemImage: icon(at: context.date))
+                    .font(.caption2)
+                    .lineLimit(1)
+                    .foregroundStyle(style(at: context.date))
+                    .help(RenewalText.cardHelp(state))
+            }
         }
     }
 
     /// Se renueva en los próximos días: es cuando aún da tiempo a cancelar.
-    private var isSoon: Bool {
+    private func isSoon(at now: Date) -> Bool {
         guard state.kind == .renews, let date = state.date else { return false }
-        return date.timeIntervalSinceNow <= SubscriptionsModel.noticeLead
+        return date.timeIntervalSince(now) <= SubscriptionsModel.noticeLead
     }
 
-    private var icon: String {
+    private func icon(at now: Date) -> String {
         switch state.kind {
-        case .renews: isSoon ? "calendar.badge.exclamationmark" : "calendar"
+        case .renews: isSoon(at: now) ? "calendar.badge.exclamationmark" : "calendar"
         case .paymentIssue: "creditcard.trianglebadge.exclamationmark"
         case .cancelled: "calendar.badge.minus"
         case .ended: "xmark.circle"
         }
     }
 
-    private var style: AnyShapeStyle {
+    private func style(at now: Date) -> AnyShapeStyle {
         switch state.kind {
-        case .renews: isSoon ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary)
+        case .renews: isSoon(at: now) ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary)
         case .paymentIssue: AnyShapeStyle(.orange)
         case .cancelled, .ended: AnyShapeStyle(.secondary)
         }

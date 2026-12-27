@@ -173,7 +173,7 @@ struct MenuPanelView: View {
                 ProgressView()
                     .controlSize(.small)
             } else if let last = state.lastRefreshAt {
-                Text(ResetFormatter.since(last))
+                LiveText { ResetFormatter.since(last, now: $0) }
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
@@ -344,10 +344,12 @@ private struct SubscriptionsPanelRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .foregroundStyle(.secondary)
-                    Text(RenewalText.countdown(date))
-                        .fontWeight(.semibold)
-                        .lineLimit(1)
-                        .fixedSize()
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        Text(RenewalText.countdown(date, now: context.date))
+                            .fontWeight(.semibold)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
                 }
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .semibold))

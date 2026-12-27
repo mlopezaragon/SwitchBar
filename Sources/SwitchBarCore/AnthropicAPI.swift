@@ -231,13 +231,17 @@ public final class AnthropicAPI: Sendable {
         try Self.identity(fromProfile: try await profileData(accessToken: accessToken))
     }
 
-    /// Estado y alta de la suscripción de la organización de la sesión, del
-    /// mismo endpoint de perfil. `nil` si la respuesta no los trae (Anthropic
-    /// no da la fecha del próximo cobro: ver `SubscriptionResolver`).
-    public func fetchSubscription(accessToken: String) async throws -> ClaudeSubscriptionInfo? {
-        ClaudeSubscriptionInfo.parse(
-            profile: try await profileData(accessToken: accessToken),
-            fetchedAt: Date()
+    /// De quién es una sesión según el servidor, con el estado y el alta de
+    /// su suscripción, en una sola petición. La suscripción es `nil` si la
+    /// respuesta no la trae (Anthropic no da la fecha del próximo cobro: ver
+    /// `SubscriptionResolver`).
+    public func fetchAccount(
+        accessToken: String
+    ) async throws -> (identity: AccountIdentity, subscription: ClaudeSubscriptionInfo?) {
+        let data = try await profileData(accessToken: accessToken)
+        return (
+            try Self.identity(fromProfile: data),
+            ClaudeSubscriptionInfo.parse(profile: data, fetchedAt: Date())
         )
     }
 

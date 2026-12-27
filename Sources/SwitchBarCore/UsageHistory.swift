@@ -99,6 +99,11 @@ public struct UsageHistory: Sendable, Equatable {
         return true
     }
 
+    /// Olvida las lecturas de una cuenta: resultaron ser de otra.
+    public mutating func forget(_ account: String) {
+        samplesByAccount[account] = nil
+    }
+
     public mutating func prune(now: Date, keeping accounts: Set<String>? = nil) {
         let cutoff = now.addingTimeInterval(-Self.retention)
         var pruned: [String: [UsageSample]] = [:]

@@ -42,6 +42,11 @@ public final class SwitchEngine: @unchecked Sendable {
     private let operationLock = NSRecursiveLock()
 
     private static let lastSwitchKey = "lastSwitchFromTo"
+    private static let keychainOwnerKey = "keychainOwnerProfileID"
+
+    /// Dueña de cada refresh token según el servidor, por su huella. Solo en
+    /// memoria: en cada arranque se vuelve a preguntar.
+    private var confirmedOwners: [String: String] = [:]
 
     public init(store: ClaudeCodeStore, profiles: ProfileStore, defaults: UserDefaults = .standard) {
         self.store = store
@@ -59,10 +64,10 @@ public final class SwitchEngine: @unchecked Sendable {
     /// entre lecturas, o las credenciales del Llavero pertenecen a otro
     /// perfil guardado (cambio a medias). En ambos casos lanza
     /// `inconsistentActiveState` en vez de emparejar mal.
-    private func readActivePair() throws -> (AccountIdentity, OAuthCredentials)? {
+    private func readActivePair(chosenByUser: Bool = false) throws -> (AccountIdentity, OAuthCredentials)? {
         guard let identity = try store.readActiveIdentity(),
               let creds = try store.readActiveCredentials() else { return nil }
-        try checkPairConsistency(identity: identity, credentials: creds)
+        try checkPairConsistency(identity: identity, credentials: creds, chosenByUser: chosenByUser)
         return (identity, creds)
     }
 
@@ -70,26 +75,92 @@ public final class SwitchEngine: @unchecked Sendable {
     /// pertenencia se decide con la huella del refresh token guardada en cada
     /// perfil, sin leer sus secretos del Llavero (cada lectura podría abrir un
     /// diálogo de autorización).
-    private func checkPairConsistency(identity: AccountIdentity, credentials: OAuthCredentials) throws {
+    ///
+    /// Una huella que no es de ningún perfil no demuestra nada: puede ser un
+    /// `/login`, o la renovación de la cuenta de siempre mientras otro
+    /// programa anotaba la suya en `~/.claude.json`. Darla por buena guardó
+    /// el 23 de diciembre de 2026 la sesión de una Team dentro de una Ultra,
+    /// que enseñó durante cuatro días los límites y los reinicios de la otra.
+    /// Ver `unknownCredentials(_:belongTo:chosenByUser:)`.
+    private func checkPairConsistency(
+        identity: AccountIdentity,
+        credentials: OAuthCredentials,
+        chosenByUser: Bool = false
+    ) throws {
         guard let recheck = try store.readActiveIdentity(), recheck.id == identity.id else {
             throw SwitchError.inconsistentActiveState
         }
         let fingerprint = AccountProfile.fingerprint(of: credentials.refreshToken)
-        for other in try profiles.loadProfiles() where other.id != identity.id {
-            if let known = other.refreshTokenFingerprint, known == fingerprint {
-                throw SwitchError.inconsistentActiveState
-            }
+        let owners = try profiles.loadProfiles().filter { $0.refreshTokenFingerprint == fingerprint }
+        let isConsistent = owners.isEmpty
+            ? unknownCredentials(credentials, belongTo: identity.id, chosenByUser: chosenByUser)
+            : owners.allSatisfy { $0.id == identity.id }
+        guard isConsistent else { throw SwitchError.inconsistentActiveState }
+        defaults.set(identity.id, forKey: Self.keychainOwnerKey)
+    }
+
+    /// Unas credenciales que no son de ningún perfil guardado, ¿son de
+    /// `profileID`? De más a menos fiable: lo que ha dicho el servidor, la
+    /// cuenta que Claude Code anotó junto al token y, sin nada de eso, que la
+    /// cuenta siga siendo la última que se vio en el Llavero: entonces es su
+    /// renovación. Lo último no se exige cuando el usuario pide guardar la
+    /// sesión que tiene abierta.
+    private func unknownCredentials(
+        _ credentials: OAuthCredentials,
+        belongTo profileID: String,
+        chosenByUser: Bool
+    ) -> Bool {
+        if let confirmed = confirmedOwners[AccountProfile.fingerprint(of: credentials.refreshToken)] {
+            return ProfileID.sameLogin(confirmed, profileID)
         }
+        if let stated = credentials.statedOwnerID {
+            return ProfileID.sameLogin(stated, profileID)
+        }
+        guard !chosenByUser, let last = defaults.string(forKey: Self.keychainOwnerKey) else { return true }
+        return ProfileID.sameLogin(last, profileID)
+    }
+
+    // MARK: Dueña de una sesión según el servidor
+
+    /// Credenciales del Llavero de Claude Code que no son de ningún perfil
+    /// guardado y de las que aún no ha respondido el servidor. Solo si su
+    /// token sirve todavía para preguntarle.
+    public func activeCredentialsToConfirm() throws -> OAuthCredentials? {
+        operationLock.lock(); defer { operationLock.unlock() }
+        guard let creds = try store.readActiveCredentials(), !creds.isAccessTokenExpired() else { return nil }
+        let fingerprint = AccountProfile.fingerprint(of: creds.refreshToken)
+        guard confirmedOwners[fingerprint] == nil,
+              try !profiles.loadProfiles().contains(where: { $0.refreshTokenFingerprint == fingerprint })
+        else { return nil }
+        return creds
+    }
+
+    /// Anota de quién ha dicho el servidor que son unas credenciales.
+    public func confirmOwner(_ profileID: String, of credentials: OAuthCredentials) {
+        operationLock.lock(); defer { operationLock.unlock() }
+        confirmedOwners[AccountProfile.fingerprint(of: credentials.refreshToken)] = profileID
+    }
+
+    /// El servidor ya ha confirmado que estas credenciales son de `profileID`.
+    public func isOwnerConfirmed(_ profileID: String, of credentials: OAuthCredentials) -> Bool {
+        operationLock.lock(); defer { operationLock.unlock() }
+        return confirmedOwners[AccountProfile.fingerprint(of: credentials.refreshToken)]
+            .map { ProfileID.sameLogin($0, profileID) } ?? false
     }
 
     /// Perfil guardado al que pertenecen las credenciales del Llavero cuando
     /// `~/.claude.json` nombra otra cuenta, o `nil` si coinciden o no se
-    /// puede saber (un refresh token que no es de ningún perfil).
+    /// puede saber (un refresh token que no es de ningún perfil y del que el
+    /// servidor no ha respondido).
     private func credentialsOwnerIfIdentityDiffers() throws -> AccountProfile? {
         guard let identity = try store.readActiveIdentity(),
               let creds = try store.readActiveCredentials() else { return nil }
         let fingerprint = AccountProfile.fingerprint(of: creds.refreshToken)
-        let owners = try profiles.loadProfiles().filter { $0.refreshTokenFingerprint == fingerprint }
+        let saved = try profiles.loadProfiles()
+        var owners = saved.filter { $0.refreshTokenFingerprint == fingerprint }
+        if owners.isEmpty, let confirmed = confirmedOwners[fingerprint] {
+            owners = saved.filter { $0.id == confirmed }
+        }
         guard owners.count == 1, let owner = owners.first, owner.id != identity.id else { return nil }
         return owner
     }
@@ -105,8 +176,7 @@ public final class SwitchEngine: @unchecked Sendable {
     /// diciembre de 2026 eso hizo pasar por activa, dos veces, una Ultra
     /// compartida por encima de su tope personal, y SwitchBar lo tomó por un
     /// `/login` del usuario. Un `/login` de verdad escribe las dos cosas, con
-    /// un refresh token nuevo que no es de ningún perfil guardado: ese caso
-    /// no se toca.
+    /// un refresh token nuevo de esa misma cuenta: ese caso no se toca.
     @discardableResult
     public func restoreIdentityOfActiveCredentials() throws -> AccountIdentity? {
         operationLock.lock(); defer { operationLock.unlock() }
@@ -199,6 +269,7 @@ public final class SwitchEngine: @unchecked Sendable {
             throw error
         }
 
+        defaults.set(profileID, forKey: Self.keychainOwnerKey)
         if let previous, previous != profileID {
             defaults.set([previous, profileID], forKey: Self.lastSwitchKey)
         }
@@ -252,6 +323,7 @@ public final class SwitchEngine: @unchecked Sendable {
             }
             throw error
         }
+        defaults.set(profileID, forKey: Self.keychainOwnerKey)
         if let previous, previous != profileID {
             defaults.set([previous, profileID], forKey: Self.lastSwitchKey)
         }
@@ -294,7 +366,7 @@ public final class SwitchEngine: @unchecked Sendable {
         expectedProfileID: String? = nil
     ) throws -> AccountProfile {
         operationLock.lock(); defer { operationLock.unlock() }
-        guard let (identity, creds) = try readActivePair() else {
+        guard let (identity, creds) = try readActivePair(chosenByUser: true) else {
             throw SwitchError.profileNotFound(L10n.tr("core.active_account"))
         }
         if let expectedProfileID,

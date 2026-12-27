@@ -152,6 +152,7 @@
 
 "shared.title" = "共有アカウント";
 "shared.caps_summary" = "自分の上限：%1$d%% / %2$d%%";
+"shared.weekly_cap_summary" = "自分の上限：%d%%";
 "shared.disabled" = "無効";
 "shared.reserve" = "他の利用者のために使用量を残す";
 "shared.five_hour_cap" = "自分の5時間上限";
@@ -170,7 +171,7 @@
 "time.hours_minutes" = "%1$d時間%2$d分";
 "time.days" = "%d日";
 "time.days_hours" = "%1$d日%2$d時間";
-"time.reset_now" = "今リセット";
+"time.was_reset" = "%@にリセット済み";
 "time.remaining" = "残り%@・%@";
 "time.seconds_ago" = "%d秒前";
 "time.minutes_ago" = "%d分前";
@@ -178,6 +179,7 @@
 "time.days_ago" = "%d日前";
 
 "state.login_sync_failed" = "/login を検出しましたが、連携済みアカウントを更新できませんでした：%@";
+"state.session_of_other_account" = "%1$@ として保存されていたセッションは、実際には %2$@ のものでした。そのため、表示されていた上限とリセット時刻は別のアカウントのものです。%1$@ を再接続してください。";
 "state.unexpected_error" = "操作を完了できませんでした。データは変更されていません。もう一度お試しください。";
 "state.legacy_migration_failed" = "以前のアカウント保存領域を移行できませんでした：%@";
 "state.local_read_failed" = "データ消失の危険を避けるため、ローカル状態を読み取れませんでした：%@";

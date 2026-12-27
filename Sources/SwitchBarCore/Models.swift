@@ -54,6 +54,20 @@ public struct UsageWindow: Sendable, Equatable {
         self.resetsAt = resetsAt
     }
 
+    /// Su reinicio ya pasó: el porcentaje leído antes no describe nada.
+    public func hasReset(at now: Date) -> Bool {
+        resetsAt.map { $0 <= now } ?? false
+    }
+
+    /// La misma ventana vista en `now`: si su reinicio ya pasó está a cero
+    /// hasta que se vuelva a usar. Conserva la hora de ese reinicio para
+    /// poder decir cuándo fue. Sin esto, una cuenta que no se puede consultar
+    /// (sin conexión, sin sesión) seguía enseñando durante días el 99 % de
+    /// una semana ya terminada.
+    public func current(at now: Date) -> UsageWindow {
+        hasReset(at: now) ? UsageWindow(utilization: 0, resetsAt: resetsAt) : self
+    }
+
     static func from(_ any: Any?) -> UsageWindow? {
         guard let dict = any as? [String: Any] else { return nil }
         guard let utilization = (dict["utilization"] as? NSNumber)?.doubleValue else { return nil }
@@ -115,6 +129,15 @@ public struct UsageSnapshot: Sendable, Equatable {
         )
     }
 
+    /// La misma lectura vista en `now` (ver `UsageWindow.current(at:)`).
+    public func current(at now: Date) -> UsageSnapshot {
+        var copy = self
+        copy.fiveHour = fiveHour?.current(at: now)
+        copy.sevenDay = sevenDay?.current(at: now)
+        copy.sevenDayOpus = sevenDayOpus?.current(at: now)
+        return copy
+    }
+
     /// Interpreta la respuesta de `GET /api/oauth/usage`.
     ///
     /// La fuente preferida es el array `limits` (kinds `session`, `weekly_all`
@@ -174,6 +197,9 @@ public struct OAuthCredentials: Sendable, Equatable {
     /// Época en milisegundos; caducidad del propio refresh token.
     public var refreshTokenExpiresAt: Int?
     public var subscriptionType: String?
+    /// Cuenta y organización que Claude Code anota junto al token en sus
+    /// versiones recientes (`ProfileID`); `nil` si no las trae.
+    public var statedOwnerID: String?
     public var rawJSON: Data
 
     public init(claudeAiOauthJSON data: Data) throws {
@@ -189,6 +215,10 @@ public struct OAuthCredentials: Sendable, Equatable {
         self.expiresAt = (dict["expiresAt"] as? NSNumber)?.intValue
         self.refreshTokenExpiresAt = (dict["refreshTokenExpiresAt"] as? NSNumber)?.intValue
         self.subscriptionType = dict["subscriptionType"] as? String
+        if let account = dict["accountUuid"] as? String, !account.isEmpty,
+           let organization = dict["organizationUuid"] as? String, !organization.isEmpty {
+            self.statedOwnerID = ProfileID.make(accountUuid: account, organizationUuid: organization)
+        }
         self.rawJSON = data
     }
 
@@ -253,6 +283,12 @@ public enum ProfileID {
     public static func make(accountUuid: String, organizationUuid: String?) -> String {
         guard let organizationUuid, !organizationUuid.isEmpty else { return accountUuid }
         return "\(accountUuid)/\(organizationUuid)"
+    }
+
+    /// Los dos identificadores nombran el mismo login. Uno sin organización
+    /// (anterior a la 1.0.4) vale por cualquiera de la misma cuenta.
+    public static func sameLogin(_ a: String, _ b: String) -> Bool {
+        a == b || a.hasPrefix(b + "/") || b.hasPrefix(a + "/")
     }
 
     /// Hasta la 1.0.3 los perfiles se guardaban por `accountUuid`. Traslada a
@@ -407,6 +443,39 @@ public struct AccountProfile: Codable, Identifiable, Sendable, Equatable {
         let tier = identityField("organizationRateLimitTier")
         return AccountPlan(rawType: identityField("organizationType"), rateLimitTier: tier)
             ?? AccountPlan(rawType: subscriptionType, rateLimitTier: tier)
+    }
+
+    /// Si hay que enseñar su ventana de 5 h. Manda lo que diga el servidor;
+    /// sin ninguna lectura, una Ultra no la enseña: ya no tiene ese límite, y
+    /// un anillo de 5 h vacío hacía dudar de su plan.
+    public func showsFiveHourLimit(_ usage: UsageSnapshot?) -> Bool {
+        usage.map { !$0.fiveHourLimitRemoved } ?? (plan != .ultra)
+    }
+
+    /// Campos del bloque de identidad que describen el plan. Cambian sin que
+    /// cambie la cuenta (subir de Max a Ultra, otra suscripción).
+    static let planFields = [
+        "organizationType", "organizationRateLimitTier", "organizationName",
+        "seatTier", "billingType", "subscriptionCreatedAt"
+    ]
+
+    /// Copia con el plan que dice `identity`, del mismo login, y el resto de
+    /// su bloque intacto. `nil` si no cambia nada.
+    func updatingPlan(from identity: AccountIdentity) throws -> AccountProfile? {
+        guard ProfileID.sameLogin(identity.id, id) else { return nil }
+        var block = try self.identity().asDictionary()
+        let fresh = try identity.asDictionary()
+        var changed = false
+        for key in Self.planFields {
+            guard let value = fresh[key] as? String, !value.isEmpty,
+                  block[key] as? String != value else { continue }
+            block[key] = value
+            changed = true
+        }
+        guard changed else { return nil }
+        var profile = self
+        profile.identityJSON = try JSONSerialization.data(withJSONObject: block, options: [.sortedKeys])
+        return profile
     }
 
     /// Desde cuándo tiene la cuenta su plan, hasta donde se sabe: la fecha

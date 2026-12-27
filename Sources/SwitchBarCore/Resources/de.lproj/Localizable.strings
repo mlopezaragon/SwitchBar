@@ -152,6 +152,7 @@
 
 "shared.title" = "Geteilter Account";
 "shared.caps_summary" = "meine Limits: %1$d %% / %2$d %%";
+"shared.weekly_cap_summary" = "mein Limit: %d %%";
 "shared.disabled" = "deaktiviert";
 "shared.reserve" = "Nutzung für eine andere Person reservieren";
 "shared.five_hour_cap" = "Mein 5-Stunden-Limit";
@@ -170,7 +171,7 @@
 "time.hours_minutes" = "%1$d Std. %2$d Min.";
 "time.days" = "%d T.";
 "time.days_hours" = "%1$d T. %2$d Std.";
-"time.reset_now" = "wird jetzt zurückgesetzt";
+"time.was_reset" = "zurückgesetzt: %@";
 "time.remaining" = "noch %@ · %@";
 "time.seconds_ago" = "vor %d Sek.";
 "time.minutes_ago" = "vor %d Min.";
@@ -178,6 +179,7 @@
 "time.days_ago" = "vor %d T.";
 
 "state.login_sync_failed" = "/login wurde erkannt, der verknüpfte Account konnte jedoch nicht aktualisiert werden: %@";
+"state.session_of_other_account" = "Die für %1$@ gespeicherte Sitzung gehörte in Wirklichkeit zu %2$@, daher waren Limits und Zurücksetzungen nicht die eigenen. Verbinde %1$@ erneut.";
 "state.unexpected_error" = "Der Vorgang konnte nicht abgeschlossen werden. Deine Daten sind unverändert; versuche es erneut.";
 "state.legacy_migration_failed" = "Der alte Accountspeicher konnte nicht migriert werden: %@";
 "state.local_read_failed" = "Der lokale Status konnte nicht ohne Risiko eines Datenverlusts gelesen werden: %@";
@@ -281,7 +283,7 @@
 "limit_resets.offer.used_at" = "Genutzt: %@. Es gilt die übliche wöchentliche Zurücksetzung.";
 "limit_resets.offer.explanation.spend_first" = "Sie setzt das 5-Stunden-Fenster und die Woche auf null, ohne deren Termin zu verschieben. Es lohnt sich, vorher die Woche aufzubrauchen; der automatische Wechsel berücksichtigt das bereits. Einzulösen unter claude.ai › Einstellungen › Nutzung mit diesem Account. Läuft ab: %@.";
 "limit_resets.offer.explanation.use_now" = "Jetzt nutzen: Die Woche ist aufgebraucht oder die Zurücksetzung läuft bald ab. Einzulösen unter claude.ai › Einstellungen › Nutzung mit diesem Account. Läuft ab: %@.";
-"limit_resets.offer.explanation.wait" = "Noch nicht nutzen: Die Woche wird von selbst zurückgesetzt (%@). So bleibt sie für das, was Sie danach verbrauchen.";
+"limit_resets.offer.explanation.wait" = "Noch nicht nutzen: Die Woche wird von selbst zurückgesetzt (%@). So hebst du es für das auf, was du danach verbrauchst.";
 "limit_resets.offer.explanation.excluded" = "Dieser Account scheint sie nicht zu haben: Sein Plan ist neuer als das Angebot. Falls claude.ai sie dir anbietet, schalte „Bereits genutzt“ aus; dann berücksichtigt sie der automatische Wechsel.";
 "limit_resets.offer.toggle" = "Bereits genutzt";
 "limit_resets.offer.open" = "claude.ai öffnen";

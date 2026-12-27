@@ -152,6 +152,7 @@
 
 "shared.title" = "共享帳號";
 "shared.caps_summary" = "我的上限：%1$d%% / %2$d%%";
+"shared.weekly_cap_summary" = "我的上限：%d%%";
 "shared.disabled" = "已停用";
 "shared.reserve" = "為其他人保留用量";
 "shared.five_hour_cap" = "我的 5 小時上限";
@@ -170,7 +171,7 @@
 "time.hours_minutes" = "%1$d 小時 %2$d 分鐘";
 "time.days" = "%d 天";
 "time.days_hours" = "%1$d 天 %2$d 小時";
-"time.reset_now" = "現在重設";
+"time.was_reset" = "已於%@重設";
 "time.remaining" = "剩餘 %@ · %@";
 "time.seconds_ago" = "%d 秒前";
 "time.minutes_ago" = "%d 分鐘前";
@@ -178,6 +179,7 @@
 "time.days_ago" = "%d 天前";
 
 "state.login_sync_failed" = "偵測到 /login，但無法更新已連結的帳號：%@";
+"state.session_of_other_account" = "為 %1$@ 儲存的工作階段實際上屬於 %2$@，因此顯示的限額和重設時間並不是它自己的。請重新連結 %1$@。";
 "state.unexpected_error" = "無法完成操作。你的資料仍然完好，請再試一次。";
 "state.legacy_migration_failed" = "無法移轉舊的帳號儲存區：%@";
 "state.local_read_failed" = "為避免資料遺失，未能讀取本機狀態：%@";

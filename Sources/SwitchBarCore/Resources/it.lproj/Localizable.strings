@@ -152,6 +152,7 @@
 
 "shared.title" = "Account condiviso";
 "shared.caps_summary" = "i miei limiti: %1$d%% / %2$d%%";
+"shared.weekly_cap_summary" = "il mio limite: %d%%";
 "shared.disabled" = "disattivato";
 "shared.reserve" = "Riserva utilizzo per un’altra persona";
 "shared.five_hour_cap" = "Il mio limite di 5 ore";
@@ -170,7 +171,7 @@
 "time.hours_minutes" = "%1$d h %2$d min";
 "time.days" = "%d g";
 "time.days_hours" = "%1$d g %2$d h";
-"time.reset_now" = "si azzera ora";
+"time.was_reset" = "azzerata %@";
 "time.remaining" = "restano %@ · %@";
 "time.seconds_ago" = "%d s fa";
 "time.minutes_ago" = "%d min fa";
@@ -178,6 +179,7 @@
 "time.days_ago" = "%d g fa";
 
 "state.login_sync_failed" = "È stato rilevato /login, ma non è stato possibile aggiornare l’account collegato: %@";
+"state.session_of_other_account" = "La sessione salvata per %1$@ apparteneva in realtà a %2$@, quindi limiti e azzeramenti non erano i suoi. Riconnetti %1$@.";
 "state.unexpected_error" = "Impossibile completare l’operazione. I tuoi dati sono intatti; riprova.";
 "state.legacy_migration_failed" = "Impossibile migrare il vecchio archivio degli account: %@";
 "state.local_read_failed" = "Impossibile leggere lo stato locale senza rischiare la perdita di dati: %@";

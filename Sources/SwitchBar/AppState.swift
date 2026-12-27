@@ -96,6 +96,10 @@ final class AppState {
     /// Lo mismo con las marcas de cuentas dejadas a mano. Ver
     /// `AppPreferences.leftByUserResetGeneration`.
     private static let leftByUserResetGeneration = 1
+    /// Último intento sin respuesta de comprobar de quién es la sesión
+    /// guardada de cada cuenta. Ver `checkOwnership(of:credentials:)`.
+    private var ownershipAttemptAt: [String: Date] = [:]
+    private let ownershipRetryInterval: TimeInterval = 15 * 60
     /// Cuentas cuya sesión se está renovando ahora mismo. Un cambio de cuenta
     /// espera a que terminen: copiaría al Llavero de Claude Code un refresh
     /// token que Anthropic invalida al rotarlo.
@@ -396,6 +400,7 @@ final class AppState {
         if settleFirst {
             try? await Task.sleep(for: foreignIdentitySettleDelay)
         }
+        await confirmActiveOwner()
         let engine = self.engine
         let result = await offMain {
             Result { try engine.restoreIdentityOfActiveCredentials() }
@@ -405,6 +410,38 @@ final class AppState {
             "~/.claude.json named another account than the Keychain; restored \(Diagnostics.tag(restored.id), privacy: .public)"
         )
         return restored.id
+    }
+
+    /// Pregunta al servidor de quién son las credenciales del Llavero cuando
+    /// no son de ningún perfil guardado: Claude Code renovó la sesión, o hubo
+    /// un `/login`. Hay que saberlo antes de guardarlas, porque
+    /// `~/.claude.json` puede nombrar en ese momento la cuenta que ha anotado
+    /// otro programa. Son pocas peticiones: una por renovación. Devuelve
+    /// `true` si el servidor ha contestado ahora.
+    @discardableResult
+    private func confirmActiveOwner() async -> Bool {
+        let engine = self.engine
+        guard let creds = await offMain({ (try? engine.activeCredentialsToConfirm()) ?? nil }) else {
+            return false
+        }
+        do {
+            let owner = try await api.fetchProfile(accessToken: creds.accessToken)
+            await offMain { engine.confirmOwner(owner.id, of: creds) }
+            return true
+        } catch {
+            Diagnostics.account.log(
+                "no se pudo confirmar de quién es la sesión del Llavero: \(String(describing: error), privacy: .public)"
+            )
+            return false
+        }
+    }
+
+    /// Antes de cambiar de cuenta o de guardar la activa: la sesión del
+    /// Llavero tiene que acabar en el perfil de su dueña, no en el de la
+    /// cuenta que otro programa haya anotado en `~/.claude.json`.
+    private func settleActiveOwner() async {
+        guard await confirmActiveOwner() else { return }
+        _ = await restoreForeignIdentity(settleFirst: false)
     }
 
     private let foreignIdentitySettleDelay: Duration = .seconds(2)
@@ -884,6 +921,8 @@ final class AppState {
         /// Su sesión hace falta renovarla, pero ese endpoint está aparcado.
         /// No se ha gastado ninguna petición.
         case renewalUnavailable
+        /// La sesión guardada era de otra cuenta: hay que volver a conectarla.
+        case foreignSession
         case failed(UsageRefreshFailure)
 
         /// Texto para el registro de diagnóstico. Sin secretos.
@@ -893,6 +932,7 @@ final class AppState {
             case .unchanged: "sin cambios"
             case .renewalUnavailable: "renovación aparcada"
             case .waitingForSession: "esperando a que Claude Code renueve"
+            case .foreignSession: "la sesión era de otra cuenta"
             case .rateLimited(_, let source):
                 "pausa del servidor (\(source == .renewal ? "renovación" : "uso"))"
             case .failed(.server(let code)): "HTTP \(code)"
@@ -1194,7 +1234,7 @@ final class AppState {
             usagePollingSchedule.recordUsageRequest(profileID, now: Date())
         case .rateLimited(_, .usage):
             usagePollingSchedule.recordUsageRateLimit(profileID, now: Date())
-        case .rateLimited(_, .renewal), .renewalUnavailable, .waitingForSession, .unchanged:
+        case .rateLimited(_, .renewal), .renewalUnavailable, .waitingForSession, .foreignSession, .unchanged:
             break
         }
         switch outcome {
@@ -1242,7 +1282,7 @@ final class AppState {
             usageIssueByAccount[profileID] = .server(code)
         case .failed(.connection):
             usageIssueByAccount[profileID] = .connection
-        case .unchanged:
+        case .unchanged, .foreignSession:
             usageIssueByAccount[profileID] = nil
         }
         persistUsageCooldowns()
@@ -1310,12 +1350,14 @@ final class AppState {
                     return outcome
                 }
             }
+            guard await checkOwnership(of: profile, credentials: creds) else {
+                return .foreignSession
+            }
             do {
                 let usage = try await api.fetchUsage(
                     accessToken: creds.accessToken
                 )
                 storeFetchedUsage(usage, for: profile)
-                await refreshSubscriptionIfNeeded(profile, accessToken: creds.accessToken)
                 return .updated
             } catch AnthropicAPIError.httpError(401) {
                 // El servidor rechazó un token que parecía vigente: renovar la
@@ -1330,7 +1372,6 @@ final class AppState {
                         accessToken: renewed.accessToken
                     )
                     storeFetchedUsage(usage, for: profile)
-                    await refreshSubscriptionIfNeeded(profile, accessToken: renewed.accessToken)
                     return .updated
                 case .failure(let outcome):
                     return outcome
@@ -1351,28 +1392,6 @@ final class AppState {
         }
     }
 
-    /// Lee el estado y el alta de la suscripción de la cuenta, cada doce
-    /// horas, con el token que acaba de servir para el uso: no renueva
-    /// ninguna sesión ni ocupa turno de sondeo. Un fallo solo se anota; se
-    /// reintenta pasada una hora.
-    private func refreshSubscriptionIfNeeded(
-        _ profile: AccountProfile,
-        accessToken: String
-    ) async {
-        let subscriptions = SubscriptionsModel.shared
-        guard subscriptions.needsClaudeRefresh(profile.id) else { return }
-        subscriptions.noteClaudeAttempt(profile.id)
-        do {
-            if let info = try await api.fetchSubscription(accessToken: accessToken) {
-                subscriptions.record(info, for: profile.id)
-            }
-        } catch {
-            Diagnostics.subscriptions.log(
-                "\(Diagnostics.tag(profile.id), privacy: .public) perfil: fallo \(String(describing: error), privacy: .public)"
-            )
-        }
-    }
-
     /// Se queda con la sesión que Claude Code acaba de renovar, mientras la
     /// cuenta sigue siendo la activa.
     ///
@@ -1386,8 +1405,98 @@ final class AppState {
         _ profile: AccountProfile
     ) async {
         guard profile.id == activeProfileID else { return }
+        if await confirmActiveOwner(),
+           let restored = await restoreForeignIdentity(settleFirst: false) {
+            // Claude Code renovó la sesión de otra cuenta que la anotada en
+            // ~/.claude.json: la activa de verdad es la del Llavero.
+            identityTracker = ActiveIdentityTracker(profileID: restored)
+            preferences.lastObservedAccountUuid = restored
+            await reloadLocalState()
+        }
         let engine = self.engine
         _ = await offMain { try? engine.syncActiveIntoProfile() }
+    }
+
+    /// Comprueba con el servidor que la sesión guardada en un perfil es la de
+    /// su cuenta, y de paso pone al día su plan y su suscripción. Se hace una
+    /// vez por sesión en cada arranque y, después, cada doce horas, justo
+    /// antes de leer el uso: los datos de otra cuenta no llegan a enseñarse.
+    ///
+    /// Devuelve `false` si la sesión es de otra cuenta. Un fallo de la
+    /// consulta no impide leer el uso; se reintenta más tarde.
+    private func checkOwnership(of profile: AccountProfile, credentials: OAuthCredentials) async -> Bool {
+        let subscriptions = SubscriptionsModel.shared
+        let engine = self.engine
+        let profiles = self.profiles
+        let isConfirmed = await offMain { engine.isOwnerConfirmed(profile.id, of: credentials) }
+        guard !isConfirmed || subscriptions.needsClaudeRefresh(profile.id) else { return true }
+        if let last = ownershipAttemptAt[profile.id],
+           Date().timeIntervalSince(last) < ownershipRetryInterval { return true }
+        ownershipAttemptAt[profile.id] = Date()
+        subscriptions.noteClaudeAttempt(profile.id)
+        do {
+            let account = try await api.fetchAccount(accessToken: credentials.accessToken)
+            await offMain { engine.confirmOwner(account.identity.id, of: credentials) }
+            ownershipAttemptAt[profile.id] = nil
+            guard ProfileID.sameLogin(account.identity.id, profile.id) else {
+                await returnForeignSession(of: profile, to: account.identity, credentials: credentials)
+                return false
+            }
+            if let info = account.subscription {
+                subscriptions.record(info, for: profile.id)
+            }
+            let planChanged = await offMain {
+                (try? profiles.updatePlan(of: profile.id, from: account.identity)) ?? false
+            }
+            if planChanged {
+                Diagnostics.account.notice("\(Diagnostics.tag(profile.id), privacy: .public) plan puesto al día")
+                await reloadLocalState()
+                rebuildPaceModel()
+            }
+        } catch {
+            Diagnostics.subscriptions.log(
+                "\(Diagnostics.tag(profile.id), privacy: .public) perfil: fallo \(String(describing: error), privacy: .public)"
+            )
+        }
+        return true
+    }
+
+    /// La sesión guardada en `profile` es de otra cuenta: se la devuelve a su
+    /// dueña, olvida los datos que trajo y pide volver a conectar la cuenta.
+    private func returnForeignSession(
+        of profile: AccountProfile,
+        to owner: AccountIdentity,
+        credentials: OAuthCredentials
+    ) async {
+        let profiles = self.profiles
+        let engine = self.engine
+        let returned = await offMain {
+            Result {
+                try profiles.returnSession(
+                    of: profile.id, to: owner.id, expectedAccessToken: credentials.accessToken
+                )
+            }
+        }
+        guard case .success(true) = returned else { return }
+        Diagnostics.account.error(
+            "la sesión guardada en \(Diagnostics.tag(profile.id), privacy: .public) era de \(Diagnostics.tag(owner.id), privacy: .public)"
+        )
+        usageByAccount[profile.id] = nil
+        persistUsageCache()
+        usageHistory.forget(profile.id)
+        rebuildPaceModel()
+        let historyStore = self.historyStore
+        let history = usageHistory
+        let restored = await offMain { () -> AccountIdentity? in
+            try? historyStore.save(history)
+            return (try? engine.restoreIdentityOfActiveCredentials()) ?? nil
+        }
+        if let restored {
+            identityTracker = ActiveIdentityTracker(profileID: restored.id)
+            preferences.lastObservedAccountUuid = restored.id
+        }
+        await reloadLocalState()
+        lastError = L10n.tr("state.session_of_other_account", profile.emailAddress, owner.emailAddress)
     }
 
     private enum CredentialRenewal {
@@ -1468,6 +1577,13 @@ final class AppState {
                 }
             }.get()
             guard saved else { return .failure(.unchanged) }
+            let engine = self.engine
+            await offMain {
+                // Renovar no cambia la dueña de la sesión.
+                if engine.isOwnerConfirmed(profileID, of: creds) {
+                    engine.confirmOwner(profileID, of: updated)
+                }
+            }
             renewalRateLimitStreakByAccount[profileID] = nil
             return .success(updated)
         } catch AnthropicAPIError.invalidGrant {
@@ -1879,10 +1995,10 @@ final class AppState {
         let body = forecast.resumesAt.map {
             L10n.tr(
                 "forecast.notification.body",
-                ResetFormatter.compact(runsOutAt),
+                ResetFormatter.compact(runsOutAt, now: now),
                 ResetFormatter.absolute($0)
             )
-        } ?? L10n.tr("forecast.notification.body_open", ResetFormatter.compact(runsOutAt))
+        } ?? L10n.tr("forecast.notification.body_open", ResetFormatter.compact(runsOutAt, now: now))
         Notifier.notify(title: L10n.tr("forecast.notification.title"), body: body)
     }
 
@@ -2110,6 +2226,7 @@ final class AppState {
         isSwitchingAccount = true
         defer { isSwitchingAccount = false }
         await waitForPendingRenewals()
+        await settleActiveOwner()
         lastSwitchByApp = target
         let result: Result<AccountIdentity, Error> = await offMain {
             Result { try engine.switchTo(target) }
@@ -2280,6 +2397,7 @@ final class AppState {
         return Task {
             defer { isSwitchingAccount = false }
             await waitForPendingRenewals()
+            await settleActiveOwner()
             let result: Result<(AccountIdentity, Bool), Error> = await offMain {
                 Result {
                     do {
@@ -2341,6 +2459,7 @@ final class AppState {
         lastError = nil
         infoMessage = nil
         Task {
+            await settleActiveOwner()
             let result: Result<AccountProfile, Error> = await offMain {
                 Result { try engine.captureActiveAsProfile() }
             }
@@ -2373,6 +2492,7 @@ final class AppState {
         return Task {
             defer { isSwitchingAccount = false }
             await waitForPendingRenewals()
+            await settleActiveOwner()
             let result: Result<AccountIdentity, Error> = await offMain {
                 Result { try engine.undoLastSwitch() }
             }
@@ -2655,6 +2775,7 @@ final class AppState {
         let engine = self.engine
         let target = reconnectingProfile
         let knownProfiles = Set(profilesList.map(\.id))
+        await settleActiveOwner()
         let result = await offMain {
             Result {
                 try engine.captureActiveAsProfile(
@@ -2776,7 +2897,7 @@ final class AppState {
     /// una cuenta sin límite de 5 h (Ultra verificada), el de la semana, que
     /// es lo único que la limita.
     var activeUsageFraction: Double? {
-        guard let uuid = activeProfileID, let usage = usageByAccount[uuid] else { return nil }
+        guard let uuid = activeProfileID, let usage = usageByAccount[uuid]?.current(at: Date()) else { return nil }
         let window = usage.fiveHourLimitRemoved ? usage.sevenDay : usage.fiveHour
         guard let u = window?.utilization else { return nil }
         return min(max(u / 100, 0), 1)

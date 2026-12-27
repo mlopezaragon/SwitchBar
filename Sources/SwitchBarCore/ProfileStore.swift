@@ -369,6 +369,67 @@ public final class ProfileStore: @unchecked Sendable {
         return true
     }
 
+    /// Pone al día el plan de un perfil con lo que acaba de decir el
+    /// servidor. Una cuenta que no se usa en Claude Code se quedaba con el
+    /// plan que tenía el día que se añadió. Devuelve `true` si cambió algo.
+    @discardableResult
+    public func updatePlan(of profileID: String, from identity: AccountIdentity) throws -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        var currentProfiles = try loadProfilesLocked()
+        guard let index = currentProfiles.firstIndex(where: { $0.id == profileID }),
+              let updated = try currentProfiles[index].updatingPlan(from: identity)
+        else { return false }
+        currentProfiles[index] = updated
+        try saveProfilesLocked(currentProfiles)
+        return true
+    }
+
+    /// La sesión guardada en `profileID` es en realidad de `owner`: la
+    /// devuelve a su perfil, si está guardado y no tiene ya una más reciente
+    /// (puede ser la única sesión viva de su dueña), y deja el otro pendiente
+    /// de iniciar sesión.
+    ///
+    /// Solo actúa si el perfil sigue teniendo `expectedAccessToken`.
+    @discardableResult
+    public func returnSession(
+        of profileID: String,
+        to owner: String,
+        expectedAccessToken: String
+    ) throws -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard !ProfileID.sameLogin(profileID, owner) else { return false }
+        var currentProfiles = try loadProfilesLocked()
+        let previousVault = try loadVaultLocked()
+        guard let index = currentProfiles.firstIndex(where: { $0.id == profileID }),
+              let session = previousVault[profileID] as? [String: Any],
+              session["accessToken"] as? String == expectedAccessToken,
+              let refreshToken = session["refreshToken"] as? String
+        else { return false }
+
+        var newVault = previousVault
+        if let ownerIndex = currentProfiles.firstIndex(where: { $0.id == owner }) {
+            func expiry(_ entry: Any?) -> Int {
+                ((entry as? [String: Any])?["expiresAt"] as? NSNumber)?.intValue ?? 0
+            }
+            if currentProfiles[ownerIndex].needsLogin || previousVault[owner] == nil
+                || expiry(session) > expiry(previousVault[owner]) {
+                newVault[owner] = session
+                currentProfiles[ownerIndex].refreshTokenFingerprint =
+                    AccountProfile.fingerprint(of: refreshToken)
+                currentProfiles[ownerIndex].needsLogin = false
+            }
+        }
+        newVault[profileID] = nil
+        currentProfiles[index].refreshTokenFingerprint = nil
+        currentProfiles[index].needsLogin = true
+        try commitLocked(
+            profiles: currentProfiles,
+            vault: newVault,
+            previousVault: previousVault
+        )
+        return true
+    }
+
     public func setSharedCaps(
         fiveHour: Double?,
         weekly: Double?,
